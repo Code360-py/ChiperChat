@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="oled">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>CipherChat</title>
+
+    <!-- Bootstrap 5.3 CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" crossorigin="anonymous" />
+    <!-- Font Awesome 6.5 Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" />
+    <!-- Clean Production OLED WhatsApp Styles -->
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+    <!-- ==================== AUTH: SIGN IN / SIGN UP ==================== -->
+    <div id="authScreen" class="auth-overlay d-none">
+        <div class="auth-card">
+            <div class="text-center mb-4">
+                <img src="img/logo.jpg" alt="CipherChat" class="brand-logo-lg mb-3" />
+                <h1 class="brand-title mb-0">CipherChat</h1>
+            </div>
+
+            <div class="auth-switcher mb-4" role="tablist">
+                <button type="button" id="tabBtnLogin" class="auth-switch-btn active" data-mode="login">Sign In</button>
+                <button type="button" id="tabBtnSignup" class="auth-switch-btn" data-mode="signup">Sign Up</button>
+            </div>
+
+            <!-- SIGN IN -->
+            <form id="loginForm" novalidate>
+                <div class="mb-3">
+                    <label for="loginUsername" class="form-label cc-label">Username</label>
+                    <div class="input-group cc-input-group">
+                        <span class="input-group-text cc-addon">@</span>
+                        <input type="text" id="loginUsername" class="form-control cc-input"
+                               placeholder="username" autocomplete="username" maxlength="32" required />
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="loginPassword" class="form-label cc-label">Password</label>
+                    <div class="input-group cc-input-group">
+                        <input type="password" id="loginPassword" class="form-control cc-input"
+                               placeholder="Password" autocomplete="current-password" required />
+                        <button type="button" class="btn cc-eye-btn" data-toggle-pw="loginPassword" aria-label="Toggle password">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="loginSubmitBtn" class="btn cc-btn-primary w-100">Sign In</button>
+            </form>
+
+            <!-- SIGN UP -->
+            <form id="signupForm" class="d-none" novalidate>
+                <div class="mb-3">
+                    <label for="signupUsername" class="form-label cc-label">Username</label>
+                    <div class="input-group cc-input-group">
+                        <span class="input-group-text cc-addon">@</span>
+                        <input type="text" id="signupUsername" class="form-control cc-input"
+                               placeholder="username" autocomplete="off" maxlength="32" required />
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="signupDisplayName" class="form-label cc-label">Name</label>
+                    <input type="text" id="signupDisplayName" class="form-control cc-input"
+                           placeholder="Full name" maxlength="40" required />
+                </div>
+
+                <div class="mb-3">
+                    <label for="signupPassword" class="form-label cc-label">Password</label>
+                    <div class="input-group cc-input-group">
+                        <input type="password" id="signupPassword" class="form-control cc-input"
+                               placeholder="Min 8 characters" autocomplete="new-password" required />
+                        <button type="button" class="btn cc-eye-btn" data-toggle-pw="signupPassword" aria-label="Toggle password">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                    <div class="pw-strength-track mt-1">
+                        <div id="pwStrengthBar" class="pw-strength-fill"></div>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="signupPasswordConfirm" class="form-label cc-label">Confirm Password</label>
+                    <input type="password" id="signupPasswordConfirm" class="form-control cc-input"
+                           placeholder="Repeat password" autocomplete="new-password" required />
+                </div>
+
+                <button type="submit" id="signupSubmitBtn" class="btn cc-btn-primary w-100">Create Account</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== WAITING FOR APPROVAL GATE ==================== -->
+    <div id="approvalWaitScreen" class="auth-overlay d-none">
+        <div class="auth-card text-center">
+            <div id="waitHaloIcon" class="wait-halo pending mx-auto mb-3">
+                <i id="waitIconSymbol" class="fa-solid fa-clock"></i>
+            </div>
+
+            <h1 id="waitHeading" class="brand-title mb-2">Waiting for Approval</h1>
+            <div class="wait-user-pill mx-auto mb-4">
+                <span id="waitUserHandle" class="mono-text"></span>
+                <span id="waitStatusPill" class="status-pill pill-pending ms-2">Pending</span>
+            </div>
+
+            <div class="d-grid gap-2">
+                <button type="button" id="btnCheckApproval" class="btn cc-btn-primary">
+                    <i class="fa-solid fa-rotate me-2"></i>Check Status
+                </button>
+                <button type="button" id="btnWaitLogout" class="btn cc-btn-outline">Sign Out</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN WHATSAPP SHELL ==================== -->
+    <div id="appShell" class="app-shell d-none">
+
+        <!-- LEFT PANE -->
+        <aside id="sidebarPane" class="sidebar-pane">
+            <!-- Clean WhatsApp Top Bar -->
+            <header class="cc-topbar">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <span class="brand-title-sm">CipherChat</span>
+                    <span id="headerSyncDot" class="status-dot dot-local" title="Sync status"></span>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" id="btnSyncNow" class="icon-btn" title="Sync" aria-label="Sync">
+                        <i class="fa-solid fa-rotate"></i>
+                    </button>
+                    <button type="button" id="btnToggleTheme" class="icon-btn" title="Theme" aria-label="Toggle theme">
+                        <i id="themeIcon" class="fa-solid fa-sun"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- TAB 1: CHATS -->
+            <section id="tabChats" class="tab-panel active position-relative">
+                <div class="search-wrap px-3 pt-2 pb-2">
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass search-ico"></i>
+                        <input type="text" id="chatSearchInput" class="search-input" placeholder="Search" />
+                        <button type="button" id="chatSearchClear" class="search-clear d-none" aria-label="Clear search">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <div class="filter-pills mt-2" id="chatFilterPills">
+                        <button type="button" class="filter-pill active" data-filter="all">All</button>
+                        <button type="button" class="filter-pill" data-filter="direct">Direct</button>
+                        <button type="button" class="filter-pill" data-filter="group">Groups</button>
+                        <button type="button" class="filter-pill" data-filter="vault">Saved</button>
+                    </div>
+                </div>
+
+                <!-- Compact Pending Approval Strip (Admin only, hidden when 0) -->
+                <div id="pendingAdminAlert" class="pending-alert-banner mx-3 mb-2 d-none">
+                    <div class="d-flex align-items-center justify-content-between gap-2">
+                        <span id="pendingAdminAlertText" class="small fw-semibold"></span>
+                        <button type="button" id="btnReviewPendingBanner" class="btn btn-sm cc-btn-warning flex-shrink-0">Review</button>
+                    </div>
+                </div>
+
+                <div id="chatListContainer" class="scroll-list px-2 pb-5"></div>
+
+                <!-- WhatsApp Floating Action Button -->
+                <button type="button" id="fabNewChat" class="wa-fab" aria-label="New chat">
+                    <i class="fa-solid fa-comment-medical"></i>
+                </button>
+            </section>
+
+            <!-- TAB 2: PEOPLE & APPROVALS -->
+            <section id="tabPeople" class="tab-panel">
+                <div class="px-3 pt-3 pb-2">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <h2 class="section-heading mb-0">People</h2>
+                        <button type="button" id="btnCreateGroupModal" class="btn btn-sm cc-btn-primary px-3">
+                            <i class="fa-solid fa-users me-1"></i>New Group
+                        </button>
+                    </div>
+                    <div class="input-group cc-input-group">
+                        <span class="input-group-text cc-addon">@</span>
+                        <input type="text" id="directLookupInput" class="form-control cc-input" placeholder="Start chat by username" />
+                        <button type="button" id="btnDirectLookup" class="btn cc-btn-primary px-3">Chat</button>
+                    </div>
+                </div>
+
+                <div class="scroll-list px-3 pt-2 pb-5">
+                    <!-- Admin Pending Queue -->
+                    <div id="adminApprovalsSection" class="mb-3 d-none">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="queue-heading text-warning">Pending Approval</span>
+                            <span id="pendingQueueCount" class="status-pill pill-pending">0</span>
+                        </div>
+                        <div id="pendingUsersContainer"></div>
+                    </div>
+
+                    <!-- Approved Contacts -->
+                    <div class="queue-heading mb-2">Contacts</div>
+                    <div id="peopleListContainer"></div>
+
+                    <!-- Admin Declined Users -->
+                    <div id="declinedUsersSection" class="mt-3 d-none">
+                        <div class="queue-heading mb-2">Declined</div>
+                        <div id="declinedUsersContainer"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 3: SETTINGS -->
+            <section id="tabSettings" class="tab-panel">
+                <div class="scroll-list px-3 pt-3 pb-5">
+                    <!-- Account Card -->
+                    <div class="cc-card mb-3">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <div class="d-flex align-items-center gap-3 min-w-0">
+                                <div id="accountAvatar" class="avatar-circle sm"></div>
+                                <div class="min-w-0">
+                                    <div id="accountName" class="fw-bold text-truncate"></div>
+                                    <div id="accountHandle" class="small text-muted-cc mono-text text-truncate"></div>
+                                </div>
+                            </div>
+                            <span id="accountRolePill" class="status-pill pill-online">Member</span>
+                        </div>
+
+                        <form id="profileUpdateForm" class="d-flex gap-2 mb-3">
+                            <input type="text" id="profDisplayName" class="form-control cc-input" placeholder="Display name" maxlength="40" />
+                            <button type="submit" class="btn cc-btn-outline px-3 flex-shrink-0">Save</button>
+                        </form>
+
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btnViewMyKey" class="btn cc-btn-outline flex-grow-1">
+                                <i class="fa-solid fa-shield-halved me-2 text-emerald"></i>Security Code
+                            </button>
+                            <button type="button" id="btnLogoutSettings" class="btn cc-btn-danger-outline px-3">
+                                <i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- GitHub Cloud Sync Card -->
+                    <div class="cc-card">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="fa-brands fa-github fa-lg"></i>
+                                <span class="section-heading">GitHub Cloud</span>
+                            </div>
+                            <span id="cloudStatusPill" class="status-pill pill-local">Local</span>
+                        </div>
+
+                        <div class="kv-row">
+                            <span class="kv-label">Token</span>
+                            <span id="cloudTokenStatus" class="kv-val">—</span>
+                        </div>
+                        <div class="kv-row">
+                            <span class="kv-label">Rate Limit</span>
+                            <span id="cloudRateLimit" class="kv-val mono-text">—</span>
+                        </div>
+                        <div class="kv-row mb-3">
+                            <span class="kv-label">Last Sync</span>
+                            <span id="cloudLastSync" class="kv-val">—</span>
+                        </div>
+
+                        <div id="cloudErrorBox" class="alert-cc mb-3 d-none"></div>
+
+                        <form id="repoSettingsForm">
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label for="repoOwnerInput" class="form-label cc-label">Owner</label>
+                                    <input type="text" id="repoOwnerInput" class="form-control cc-input" placeholder="owner" />
+                                </div>
+                                <div class="col-6">
+                                    <label for="repoNameInput" class="form-label cc-label">Repo</label>
+                                    <input type="text" id="repoNameInput" class="form-control cc-input" placeholder="repo" />
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="repoBranchInput" class="form-label cc-label">Branch</label>
+                                <input type="text" id="repoBranchInput" class="form-control cc-input" placeholder="main" />
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button type="submit" class="btn cc-btn-primary flex-grow-1">Connect Repo</button>
+                                <button type="button" id="btnVerifyCloud" class="btn cc-btn-outline px-3" aria-label="Test connection">
+                                    <i class="fa-solid fa-plug"></i>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Clean 3-Tab WhatsApp Bottom Bar -->
+            <nav class="cc-bottom-nav" aria-label="Navigation">
+                <button type="button" class="nav-tab active" data-tab="tabChats">
+                    <span class="nav-pill"><i class="fa-solid fa-comment-dots"></i></span>
+                    <span class="nav-label">Chats</span>
+                </button>
+                <button type="button" class="nav-tab" data-tab="tabPeople">
+                    <span class="nav-pill position-relative">
+                        <i class="fa-solid fa-users"></i>
+                        <span id="navPendingBadge" class="nav-badge d-none">0</span>
+                    </span>
+                    <span class="nav-label">People</span>
+                </button>
+                <button type="button" class="nav-tab" data-tab="tabSettings">
+                    <span class="nav-pill"><i class="fa-solid fa-gear"></i></span>
+                    <span class="nav-label">Settings</span>
+                </button>
+            </nav>
+        </aside>
+
+        <!-- RIGHT PANE: CONVERSATION VIEW -->
+        <main id="chatPane" class="chat-pane">
+            <!-- Clean Tablet Empty State -->
+            <div id="emptyChatState" class="empty-chat-state">
+                <img src="img/logo.jpg" alt="CipherChat" class="brand-logo-lg mb-3" />
+                <h2 class="brand-title mb-2">CipherChat</h2>
+                <div class="e2ee-pill">
+                    <i class="fa-solid fa-lock me-2"></i>End-to-end encrypted
+                </div>
+            </div>
+
+            <!-- Active Chat -->
+            <div id="activeChatView" class="active-chat-view d-none">
+                <header class="cc-topbar chat-header">
+                    <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                        <button type="button" id="btnBackToChats" class="icon-btn mobile-only" aria-label="Back">
+                            <i class="fa-solid fa-arrow-left"></i>
+                        </button>
+                        <div id="chatHeaderAvatar" class="avatar-circle sm flex-shrink-0"></div>
+                        <div class="min-w-0 flex-grow-1" id="chatHeaderInfoTap" role="button" tabindex="0">
+                            <div id="chatHeaderTitle" class="chat-header-title text-truncate"></div>
+                            <div id="chatHeaderSub" class="chat-header-sub text-truncate"></div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button type="button" id="btnChatVerify" class="icon-btn" title="Security Code" aria-label="Security code">
+                            <i class="fa-solid fa-shield-halved"></i>
+                        </button>
+                        <button type="button" id="btnChatRefresh" class="icon-btn" title="Sync" aria-label="Sync">
+                            <i class="fa-solid fa-rotate"></i>
+                        </button>
+                    </div>
+                </header>
+
+                <div id="messagesFeed" class="messages-feed">
+                    <div class="e2ee-mini-pill">
+                        <i class="fa-solid fa-lock me-1"></i>End-to-end encrypted
+                    </div>
+                    <div id="messagesList" class="messages-list"></div>
+                </div>
+
+                <!-- Reply Bar -->
+                <div id="replyBar" class="reply-bar d-none">
+                    <div class="reply-bar-inner">
+                        <div id="replyBarSender" class="reply-bar-sender"></div>
+                        <div id="replyBarText" class="reply-bar-text text-truncate"></div>
+                    </div>
+                    <button type="button" id="btnCancelReply" class="icon-btn sm" aria-label="Cancel reply">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- Attachment Tray -->
+                <div id="attachTray" class="attach-tray d-none">
+                    <button type="button" id="btnAttachPhoto" class="attach-option">
+                        <span class="attach-icon bg-photo"><i class="fa-solid fa-image"></i></span>
+                        <span>Gallery</span>
+                    </button>
+                    <button type="button" id="btnAttachFile" class="attach-option">
+                        <span class="attach-icon bg-doc"><i class="fa-solid fa-file"></i></span>
+                        <span>Document</span>
+                    </button>
+                </div>
+
+                <!-- Voice Recording Bar -->
+                <div id="voiceBar" class="voice-bar d-none">
+                    <button type="button" id="btnVoiceCancel" class="icon-btn text-danger" aria-label="Cancel">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                    <div class="d-flex align-items-center gap-2 flex-grow-1 justify-content-center">
+                        <span class="rec-pulse"></span>
+                        <span id="voiceTimer" class="mono-text fw-semibold">0:00</span>
+                    </div>
+                    <button type="button" id="btnVoiceSend" class="send-fab" aria-label="Send voice">
+                        <i class="fa-solid fa-paper-plane"></i>
+                    </button>
+                </div>
+
+                <!-- WhatsApp Composer Bar -->
+                <div id="composerBar" class="composer-bar">
+                    <div class="composer-pill">
+                        <textarea id="messageInput" rows="1" class="composer-input" placeholder="Message"></textarea>
+                        <button type="button" id="btnToggleAttach" class="composer-attach-btn" aria-label="Attach">
+                            <i class="fa-solid fa-paperclip"></i>
+                        </button>
+                    </div>
+                    <button type="button" id="btnMicOrSend" class="send-fab" aria-label="Voice or Send">
+                        <i id="micOrSendIcon" class="fa-solid fa-microphone"></i>
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- ==================== MODALS ==================== -->
+
+    <!-- Security Code Modal -->
+    <div id="safetyModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0"><i class="fa-solid fa-shield-halved text-emerald me-2"></i>Security Code</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="safetyModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="cc-modal-body">
+                <div class="d-flex justify-content-between small mb-2">
+                    <span class="text-muted-cc">You: <strong id="safetyMyKeyId" class="mono-text text-emerald"></strong></span>
+                    <span class="text-muted-cc">Peer: <strong id="safetyPeerKeyId" class="mono-text text-emerald"></strong></span>
+                </div>
+                <pre id="safetyModalGrid" class="safety-grid mb-3"></pre>
+                <button type="button" id="btnCopySafetyNumber" class="btn cc-btn-outline w-100">
+                    <i class="fa-regular fa-copy me-2"></i>Copy Code
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Encryption Payload Modal -->
+    <div id="cipherModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0"><i class="fa-solid fa-lock text-emerald me-2"></i>Encryption Info</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="cipherModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="cc-modal-body">
+                <div class="kv-row">
+                    <span class="kv-label">Cipher</span>
+                    <span id="inspAlg" class="kv-val mono-text"></span>
+                </div>
+                <div class="kv-row">
+                    <span class="kv-label">Path</span>
+                    <span id="inspPath" class="kv-val mono-text text-break"></span>
+                </div>
+                <div class="mt-2">
+                    <div class="kv-label mb-1">IV</div>
+                    <div id="inspIv" class="mono-box mb-2"></div>
+                </div>
+                <div class="mt-2">
+                    <div class="kv-label mb-1">Ciphertext</div>
+                    <div id="inspCt" class="mono-box"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- New Group Modal -->
+    <div id="groupModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0">New Group</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="groupModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="createGroupForm" class="cc-modal-body">
+                <div class="mb-3">
+                    <label for="groupNameInput" class="form-label cc-label">Group Name</label>
+                    <input type="text" id="groupNameInput" class="form-control cc-input" placeholder="Group name" maxlength="40" required />
+                </div>
+                <div class="mb-3">
+                    <label for="groupMembersInput" class="form-label cc-label">Members</label>
+                    <input type="text" id="groupMembersInput" class="form-control cc-input" placeholder="alice, bob" />
+                </div>
+                <button type="submit" class="btn cc-btn-primary w-100">Create Group</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Image Lightbox -->
+    <div id="imageLightbox" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="lightbox-wrap">
+            <button type="button" class="icon-btn lightbox-close modal-close-btn" data-close="imageLightbox" aria-label="Close">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+            <img id="lightboxImg" alt="Photo" class="lightbox-img" />
+        </div>
+    </div>
+
+    <!-- Message Action Sheet -->
+    <div id="msgActionSheet" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal action-sheet">
+            <div class="reaction-strip mb-3" id="reactionStrip">
+                <button type="button" class="react-btn" data-emoji="👍">👍</button>
+                <button type="button" class="react-btn" data-emoji="❤️">❤️</button>
+                <button type="button" class="react-btn" data-emoji="😂">😂</button>
+                <button type="button" class="react-btn" data-emoji="🔥">🔥</button>
+                <button type="button" class="react-btn" data-emoji="😮">😮</button>
+                <button type="button" class="react-btn" data-emoji="🙏">🙏</button>
+            </div>
+            <div class="d-grid gap-2">
+                <button type="button" id="actReplyBtn" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-reply me-2 text-emerald"></i>Reply
+                </button>
+                <button type="button" id="actCopyBtn" class="btn cc-btn-outline text-start">
+                    <i class="fa-regular fa-copy me-2 text-emerald"></i>Copy
+                </button>
+                <button type="button" id="actInspectBtn" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-lock me-2 text-emerald"></i>Encryption Info
+                </button>
+                <button type="button" class="btn cc-btn-ghost modal-close-btn" data-close="msgActionSheet">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toastContainer" class="cc-toast-container" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

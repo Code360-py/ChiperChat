@@ -1,0 +1,6 @@
+{
+  "name": "CipherChat",
+  "description": "End-to-end encrypted WhatsApp-style messaging app built in pure Java with a real-time GitHub cloud backend, encrypted media sharing, and Bootstrap/FontAwesome web UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
