@@ -251,10 +251,10 @@
                 </div>
             </section>
 
-            <!-- TAB 3: SETTINGS -->
+            <!-- TAB 3: WHATSAPP SETTINGS -->
             <section id="tabSettings" class="tab-panel">
                 <div class="scroll-list px-3 pt-3 pb-5">
-                    <!-- Account Card -->
+                    <!-- Profile Card -->
                     <div class="cc-card mb-3">
                         <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                             <div class="d-flex align-items-center gap-3 min-w-0">
@@ -268,84 +268,49 @@
                             <span id="accountRolePill" class="status-pill pill-online">Member</span>
                         </div>
 
-                        <form id="profileUpdateForm" class="mb-3">
+                        <form id="profileUpdateForm">
                             <div class="mb-2">
                                 <input type="text" id="profDisplayName" class="form-control cc-input" placeholder="Display name" maxlength="40" />
                             </div>
                             <div class="d-flex gap-2">
                                 <input type="tel" id="profPhone" class="form-control cc-input" placeholder="+1 555 010 9988" maxlength="24" />
-                                <button type="submit" class="btn cc-btn-outline px-3 flex-shrink-0">Save</button>
-                            </div>
-                        </form>
-
-                        <div class="d-grid gap-2">
-                            <div class="d-flex gap-2">
-                                <button type="button" id="btnSettingsInviteLink" class="btn cc-btn-outline flex-grow-1">
-                                    <i class="fa-solid fa-link me-2 text-emerald"></i>Invite Link
-                                </button>
-                                <button type="button" id="btnStarredMessages" class="btn cc-btn-outline flex-grow-1">
-                                    <i class="fa-solid fa-star me-2 text-warning"></i>Starred
-                                </button>
-                            </div>
-                            <div class="d-flex gap-2">
-                                <button type="button" id="btnViewMyKey" class="btn cc-btn-outline flex-grow-1">
-                                    <i class="fa-solid fa-shield-halved me-2 text-emerald"></i>Security Code
-                                </button>
-                                <button type="button" id="btnLogoutSettings" class="btn cc-btn-danger-outline px-3">
-                                    <i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- GitHub Cloud Sync Card -->
-                    <div class="cc-card">
-                        <div class="d-flex align-items-center justify-content-between mb-3">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="fa-brands fa-github fa-lg"></i>
-                                <span class="section-heading">GitHub Cloud</span>
-                            </div>
-                            <span id="cloudStatusPill" class="status-pill pill-local">Local</span>
-                        </div>
-
-                        <div class="kv-row">
-                            <span class="kv-label">Token</span>
-                            <span id="cloudTokenStatus" class="kv-val">—</span>
-                        </div>
-                        <div class="kv-row">
-                            <span class="kv-label">Rate Limit</span>
-                            <span id="cloudRateLimit" class="kv-val mono-text">—</span>
-                        </div>
-                        <div class="kv-row mb-3">
-                            <span class="kv-label">Last Sync</span>
-                            <span id="cloudLastSync" class="kv-val">—</span>
-                        </div>
-
-                        <div id="cloudErrorBox" class="alert-cc mb-3 d-none"></div>
-
-                        <form id="repoSettingsForm">
-                            <div class="row g-2 mb-2">
-                                <div class="col-6">
-                                    <label for="repoOwnerInput" class="form-label cc-label">Owner</label>
-                                    <input type="text" id="repoOwnerInput" class="form-control cc-input" placeholder="owner" />
-                                </div>
-                                <div class="col-6">
-                                    <label for="repoNameInput" class="form-label cc-label">Repo</label>
-                                    <input type="text" id="repoNameInput" class="form-control cc-input" placeholder="repo" />
-                                </div>
-                            </div>
-                            <div class="mb-3">
-                                <label for="repoBranchInput" class="form-label cc-label">Branch</label>
-                                <input type="text" id="repoBranchInput" class="form-control cc-input" placeholder="main" />
-                            </div>
-                            <div class="d-flex gap-2">
-                                <button type="submit" class="btn cc-btn-primary flex-grow-1">Connect Repo</button>
-                                <button type="button" id="btnVerifyCloud" class="btn cc-btn-outline px-3" aria-label="Test connection">
-                                    <i class="fa-solid fa-plug"></i>
-                                </button>
+                                <button type="submit" class="btn cc-btn-primary px-3 flex-shrink-0">Save</button>
                             </div>
                         </form>
                     </div>
+
+                    <!-- WhatsApp Consumer Settings Menu -->
+                    <div class="cc-card p-0 overflow-hidden mb-3">
+                        <button type="button" id="btnSettingsInviteLink" class="settings-row">
+                            <span class="settings-row-ico"><i class="fa-solid fa-link text-emerald"></i></span>
+                            <span class="settings-row-label">Invite Friends</span>
+                            <i class="fa-solid fa-chevron-right settings-row-chev"></i>
+                        </button>
+                        <button type="button" id="btnSettingsSyncContacts" class="settings-row">
+                            <span class="settings-row-ico"><i class="fa-solid fa-address-book text-emerald"></i></span>
+                            <span class="settings-row-label">Sync Contacts</span>
+                            <i class="fa-solid fa-chevron-right settings-row-chev"></i>
+                        </button>
+                        <button type="button" id="btnStarredMessages" class="settings-row">
+                            <span class="settings-row-ico"><i class="fa-solid fa-star text-warning"></i></span>
+                            <span class="settings-row-label">Starred Messages</span>
+                            <i class="fa-solid fa-chevron-right settings-row-chev"></i>
+                        </button>
+                        <button type="button" id="btnViewMyKey" class="settings-row">
+                            <span class="settings-row-ico"><i class="fa-solid fa-shield-halved text-emerald"></i></span>
+                            <span class="settings-row-label">Security Code</span>
+                            <i class="fa-solid fa-chevron-right settings-row-chev"></i>
+                        </button>
+                        <button type="button" id="btnSettingsTheme" class="settings-row">
+                            <span class="settings-row-ico"><i id="settingsThemeIcon" class="fa-solid fa-moon text-emerald"></i></span>
+                            <span class="settings-row-label">Appearance</span>
+                            <span id="settingsThemeValue" class="small text-muted-cc me-1">OLED Dark</span>
+                        </button>
+                    </div>
+
+                    <button type="button" id="btnLogoutSettings" class="btn cc-btn-danger-outline w-100">
+                        <i class="fa-solid fa-right-from-bracket me-2"></i>Sign Out
+                    </button>
                 </div>
             </section>
 
@@ -613,10 +578,6 @@
                 <div class="kv-row">
                     <span class="kv-label">Cipher</span>
                     <span id="inspAlg" class="kv-val mono-text"></span>
-                </div>
-                <div class="kv-row">
-                    <span class="kv-label">Path</span>
-                    <span id="inspPath" class="kv-val mono-text text-break"></span>
                 </div>
                 <div class="mt-2">
                     <div class="kv-label mb-1">IV</div>

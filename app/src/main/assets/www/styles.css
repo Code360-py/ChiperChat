@@ -1385,3 +1385,51 @@ input, textarea, pre, .mono-box, .msg-text {
     cursor: pointer;
 }
 
+.settings-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    text-align: left;
+    min-height: 54px;
+    cursor: pointer;
+}
+
+.settings-row:last-child {
+    border-bottom: none;
+}
+
+.settings-row:active {
+    background: var(--bg-elevated);
+}
+
+.settings-row-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--bg-elevated);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 0.95rem;
+}
+
+.settings-row-label {
+    flex: 1;
+    font-weight: 600;
+    font-size: 0.94rem;
+}
+
+.settings-row-chev {
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    opacity: 0.65;
+}
+
+

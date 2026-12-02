@@ -6,7 +6,7 @@
     const state = {
         profile: null,
         hasAnyAdmin: false,
-        github: { configured: false, hasToken: false, owner: '', repo: '', branch: 'main' },
+        github: { configured: false, online: false },
         theme: 'oled',
         chats: [],
         users: [],
@@ -187,6 +187,10 @@
         document.documentElement.setAttribute('data-theme', state.theme);
         const iconEl = document.getElementById('themeIcon');
         if (iconEl) iconEl.className = state.theme === 'oled' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+        const sIcon = document.getElementById('settingsThemeIcon');
+        const sVal = document.getElementById('settingsThemeValue');
+        if (sIcon) sIcon.className = state.theme === 'oled' ? 'fa-solid fa-moon text-emerald' : 'fa-solid fa-sun text-warning';
+        if (sVal) sVal.textContent = state.theme === 'oled' ? 'OLED Dark' : 'Light';
         if (notifyNative && bridge) bridge.setThemeMode(state.theme);
     }
 
@@ -203,41 +207,12 @@
     function renderGitHubStatus() {
         const gh = state.github || {};
         const dot = document.getElementById('headerSyncDot');
-        const pill = document.getElementById('cloudStatusPill');
-        const tokenEl = document.getElementById('cloudTokenStatus');
-        const rateEl = document.getElementById('cloudRateLimit');
-        const lastSyncEl = document.getElementById('cloudLastSync');
-        const errBox = document.getElementById('cloudErrorBox');
-
-        if (gh.configured) {
-            dot.className = 'status-dot ' + (gh.lastError ? 'dot-error' : 'dot-online');
-            pill.className = 'status-pill pill-online';
-            pill.textContent = 'Connected';
+        if (!dot) return;
+        if (gh.online) {
+            dot.className = 'status-dot dot-online';
         } else {
             dot.className = 'status-dot dot-local';
-            pill.className = 'status-pill pill-local';
-            pill.textContent = 'Local';
         }
-
-        tokenEl.textContent = gh.hasToken ? 'Configured' : 'Not set';
-        tokenEl.className = 'kv-val ' + (gh.hasToken ? 'text-emerald' : 'text-muted-cc');
-        rateEl.textContent = (gh.rateLimitRemaining >= 0)
-            ? (gh.rateLimitRemaining + ' / ' + gh.rateLimitTotal) : '—';
-        lastSyncEl.textContent = gh.lastSyncTimestamp ? formatTime(gh.lastSyncTimestamp) : '—';
-
-        if (gh.lastError) {
-            errBox.textContent = gh.lastError;
-            errBox.classList.remove('d-none');
-        } else {
-            errBox.classList.add('d-none');
-        }
-
-        const ownerInput = document.getElementById('repoOwnerInput');
-        const repoInput = document.getElementById('repoNameInput');
-        const branchInput = document.getElementById('repoBranchInput');
-        if (document.activeElement !== ownerInput && gh.owner) ownerInput.value = gh.owner;
-        if (document.activeElement !== repoInput && gh.repo) repoInput.value = gh.repo;
-        if (document.activeElement !== branchInput) branchInput.value = gh.branch || 'main';
     }
 
     function renderChatsList() {
@@ -901,7 +876,6 @@
     function openCipherInspector(msg) {
         const cp = msg.cipherPreview || {};
         document.getElementById('inspAlg').textContent = cp.alg || 'AES-256-GCM';
-        document.getElementById('inspPath').textContent = cp.repoPath || msg.repoPath || 'local';
         document.getElementById('inspIv').textContent = cp.iv || '—';
         document.getElementById('inspCt').textContent = cp.ct || '—';
         document.getElementById('cipherModal').classList.remove('d-none');
@@ -1084,6 +1058,9 @@
         document.getElementById('btnToggleTheme').addEventListener('click', () => {
             applyTheme(state.theme === 'oled' ? 'light' : 'oled', true);
         });
+        document.getElementById('btnSettingsTheme').addEventListener('click', () => {
+            applyTheme(state.theme === 'oled' ? 'light' : 'oled', true);
+        });
 
         document.getElementById('btnHeaderInvite').addEventListener('click', () => openInviteLinkModal('personal'));
         document.getElementById('btnMyInviteLink').addEventListener('click', () => openInviteLinkModal('personal'));
@@ -1091,6 +1068,10 @@
         document.getElementById('btnStarredMessages').addEventListener('click', openStarredModal);
 
         document.getElementById('btnSyncContacts').addEventListener('click', () => {
+            if (bridge) bridge.syncDeviceContacts();
+        });
+        document.getElementById('btnSettingsSyncContacts').addEventListener('click', () => {
+            switchTab('tabPeople');
             if (bridge) bridge.syncDeviceContacts();
         });
 
@@ -1185,16 +1166,6 @@
             document.getElementById('groupMembersInput').value = '';
             document.getElementById('groupModal').classList.add('d-none');
         });
-
-        document.getElementById('repoSettingsForm').addEventListener('submit', (e) => {
-            e.preventDefault();
-            const owner = document.getElementById('repoOwnerInput').value.trim();
-            const repo = document.getElementById('repoNameInput').value.trim();
-            const branch = document.getElementById('repoBranchInput').value.trim() || 'main';
-            if (bridge) bridge.updateRepoSettings(owner, repo, branch);
-        });
-
-        document.getElementById('btnVerifyCloud').addEventListener('click', () => bridge && bridge.testGitHubConnection());
 
         document.getElementById('profileUpdateForm').addEventListener('submit', (e) => {
             e.preventDefault();

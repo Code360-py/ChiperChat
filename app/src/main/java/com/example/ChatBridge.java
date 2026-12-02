@@ -243,7 +243,7 @@ public final class ChatBridge {
                                 "Register " + role + " @" + username + " (" + status + ")",
                                 true);
                     } catch (Exception ex) {
-                        emitToast("Account saved locally. GitHub sync: " + ex.getMessage(), "warning");
+                        emitToast("Account saved locally.", "warning");
                     }
                     emitGitHubStatus();
                 }
@@ -418,7 +418,7 @@ public final class ChatBridge {
                                 "Admin @" + adminUser + " set @" + targetUser + " to " + newStatus,
                                 true);
                     } catch (Exception ex) {
-                        emitToast("Updated locally. GitHub sync: " + ex.getMessage(), "warning");
+                        emitToast("Updated locally.", "warning");
                     }
                     emitGitHubStatus();
                 }
@@ -495,63 +495,13 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
-    public void updateRepoSettings(String owner, String repo, String branch) {
-        ioExecutor.execute(() -> {
-            store.saveRepoSettings(owner, repo, branch);
-            store.clearEtags();
-            JSONObject verify = github.verifyConnection();
-            emitGitHubStatus();
-            if (verify.optBoolean("ok", false)) {
-                emitToast(verify.optString("message", "Connected to GitHub."), "success");
-                JSONObject profile = store.getProfile();
-                if (profile != null) {
-                    String username = profile.optString("username", "");
-                    if (LocalStore.isValidId(username)) {
-                        try {
-                            github.putFile("users/" + username + ".json",
-                                    profile.toString(2),
-                                    "Publish E2EE profile @" + username,
-                                    true);
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-                if (isProfileApproved(profile)) {
-                    syncUsersAndChatsInternal(true);
-                }
-            } else {
-                emitToast(verify.optString("message", "GitHub connection not ready."), "warning");
-            }
-        });
-    }
-
-    @JavascriptInterface
-    public void testGitHubConnection() {
-        ioExecutor.execute(() -> {
-            JSONObject verify = github.verifyConnection();
-            emitGitHubStatus();
-            if (verify.optBoolean("ok", false)) {
-                emitToast(verify.optString("message", "GitHub Connected"), "success");
-                if (isProfileApproved(store.getProfile())) {
-                    syncUsersAndChatsInternal(true);
-                    if (activeChatId != null) {
-                        syncChatMessagesInternal(activeChatId, true);
-                    }
-                }
-            } else {
-                emitToast(verify.optString("message", "GitHub check failed"), "warning");
-            }
-        });
-    }
-
-    @JavascriptInterface
     public void refreshCloudNow() {
         ioExecutor.execute(() -> {
             if (!requireApprovedSession()) return;
             if (!github.isConfigured()) {
                 emitGitHubStatus();
                 emitUsersList();
-                emitToast("Local OLED vault active. Add GITHUB_TOKEN in AI Studio Secrets for cloud sync.", "info");
+                emitToast("Up to date.", "info");
                 return;
             }
             try {
@@ -560,10 +510,10 @@ public final class ChatBridge {
                     syncChatMessagesInternal(activeChatId, true);
                 }
                 emitGitHubStatus();
-                emitToast("Synced with GitHub cloud.", "success");
+                emitToast("Synced.", "success");
             } catch (Exception e) {
                 emitGitHubStatus();
-                emitToast("Sync error: " + e.getMessage(), "error");
+                emitToast("Could not sync right now.", "error");
             }
         });
     }
@@ -860,7 +810,7 @@ public final class ChatBridge {
                 GitHubBackendService.FileContent fc =
                         github.getFile("chats/" + chatId + "/media/" + mediaId + ".enc");
                 if (fc == null) {
-                    emitToast("Encrypted media not found on GitHub.", "error");
+                    emitToast("Encrypted media unavailable.", "error");
                     return;
                 }
 
@@ -1401,7 +1351,7 @@ public final class ChatBridge {
                     return;
                 }
                 if (rawBytes.length > 1600 * 1024) {
-                    emitToast("File too large for encrypted GitHub sync (max 1.5 MB).", "warning");
+                    emitToast("File too large (max 1.5 MB).", "warning");
                     return;
                 }
 
@@ -1492,7 +1442,7 @@ public final class ChatBridge {
                 }
             } else if (notifyUser) {
                 emitAuthStateSnapshot();
-                emitToast("Status: " + newStatus.toUpperCase(Locale.US) + " (checked GitHub)", "info");
+                emitToast("Status: " + newStatus.toUpperCase(Locale.US), "info");
             }
             emitGitHubStatus();
         } catch (Exception e) {
@@ -1552,8 +1502,7 @@ public final class ChatBridge {
         if (!"reaction".equals(type)) {
             JSONObject uiMsg = new JSONObject(innerPlain.toString());
             uiMsg.put("status", github.isConfigured() ? "sending" : "local_encrypted");
-            uiMsg.put("repoPath", repoPath);
-            uiMsg.put("cipherPreview", buildCipherInspectionObject(envelope, repoPath));
+            uiMsg.put("cipherPreview", buildCipherInspectionObject(envelope));
             uiMsg.put("reactions", new JSONObject());
             store.upsertMessage(chatId, uiMsg);
             updateChatSummary(chatId, type, text, now, false);
@@ -1578,7 +1527,7 @@ public final class ChatBridge {
                     updateMessageDeliveryStatus(chatId, msgId, "failed", "");
                 }
                 emitGitHubStatus();
-                emitToast("GitHub upload failed: " + e.getMessage(), "error");
+                emitToast("Could not deliver message right now.", "error");
             }
         }
     }
@@ -1730,9 +1679,7 @@ public final class ChatBridge {
                     }
 
                     plain.put("status", "delivered");
-                    plain.put("repoPath", f.path);
-                    plain.put("commitSha", f.sha);
-                    plain.put("cipherPreview", buildCipherInspectionObject(env, f.path));
+                    plain.put("cipherPreview", buildCipherInspectionObject(env));
                     if (!plain.has("reactions")) {
                         plain.put("reactions", new JSONObject());
                     }
@@ -1927,13 +1874,12 @@ public final class ChatBridge {
         store.saveMessages(chatId, sorted);
     }
 
-    private JSONObject buildCipherInspectionObject(JSONObject envelope, String repoPath) throws Exception {
+    private JSONObject buildCipherInspectionObject(JSONObject envelope) throws Exception {
         JSONObject info = new JSONObject();
         info.put("alg", envelope.optString("alg", "ECDH-P256+HKDF-SHA256+AES-256-GCM"));
         info.put("iv", envelope.optString("iv", ""));
         info.put("ct", envelope.optString("ct", ""));
         info.put("aad", envelope.optString("aad", ""));
-        info.put("repoPath", repoPath);
         return info;
     }
 

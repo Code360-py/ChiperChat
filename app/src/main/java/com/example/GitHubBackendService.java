@@ -98,28 +98,30 @@ public final class GitHubBackendService {
         return token;
     }
 
-    public String getOwner() {
+    /**
+     * Static build-time repository coordinates injected via .env / Secrets into BuildConfig.
+     * Completely invisible and non-editable by end users for developer privacy.
+     */
+    private String getOwner() {
         String def = BuildConfig.GITHUB_OWNER;
-        if (def == null || "MY_GITHUB_OWNER".equals(def.trim())) {
-            def = "";
-        }
-        return localStore.getRepoOwner(def);
+        if (def == null) return "";
+        def = def.trim();
+        return "MY_GITHUB_OWNER".equals(def) ? "" : def;
     }
 
-    public String getRepo() {
+    private String getRepo() {
         String def = BuildConfig.GITHUB_REPO;
-        if (def == null || "MY_GITHUB_REPO".equals(def.trim())) {
-            def = "";
-        }
-        return localStore.getRepoName(def);
+        if (def == null) return "";
+        def = def.trim();
+        return "MY_GITHUB_REPO".equals(def) ? "" : def;
     }
 
-    public String getBranch() {
+    private String getBranch() {
         String def = BuildConfig.GITHUB_BRANCH;
         if (def == null || def.trim().isEmpty()) {
-            def = "main";
+            return "main";
         }
-        return localStore.getRepoBranch(def);
+        return def.trim();
     }
 
     public boolean hasToken() {
@@ -134,72 +136,55 @@ public final class GitHubBackendService {
                 && SAFE_REPO_SEGMENT.matcher(repo).matches();
     }
 
+    /**
+     * Returns only user-safe connection state without exposing developer repo, owner, branch,
+     * token presence, or backend error details.
+     */
     public JSONObject getStatusSnapshot() {
         JSONObject obj = new JSONObject();
         try {
-            obj.put("hasToken", hasToken());
-            obj.put("configured", isConfigured());
-            obj.put("owner", getOwner());
-            obj.put("repo", getRepo());
-            obj.put("branch", getBranch());
-            obj.put("rateLimitRemaining", lastRateLimitRemaining);
-            obj.put("rateLimitTotal", lastRateLimitTotal);
+            boolean configured = isConfigured();
+            boolean hasErr = lastError != null && !lastError.isEmpty();
+            obj.put("configured", configured);
+            obj.put("online", configured && !hasErr);
             obj.put("lastSyncTimestamp", lastSyncTimestamp);
-            obj.put("lastError", lastError == null ? "" : lastError);
         } catch (Exception ignored) {
         }
         return obj;
     }
 
     /**
-     * Verifies GitHub token and repository permissions via GET /repos/{owner}/{repo}.
+     * Verifies backend availability silently without exposing repository coordinates.
      */
     public JSONObject verifyConnection() {
         JSONObject result = new JSONObject();
         try {
-            if (!hasToken()) {
-                lastError = "GITHUB_TOKEN not set in AI Studio Secrets";
+            if (!isConfigured()) {
+                lastError = "Offline";
                 result.put("ok", false);
-                result.put("message", "Add GITHUB_TOKEN in AI Studio Secrets panel (or .env for Termux) to enable GitHub cloud sync.");
-                return result;
-            }
-            String owner = getOwner();
-            String repo = getRepo();
-            if (!SAFE_REPO_SEGMENT.matcher(owner).matches() || !SAFE_REPO_SEGMENT.matcher(repo).matches()) {
-                lastError = "Invalid repository owner or name";
-                result.put("ok", false);
-                result.put("message", "Configure a valid GitHub repository owner and name.");
+                result.put("message", "Offline mode.");
                 return result;
             }
 
-            String endpoint = API_BASE + "/repos/" + encodeSegment(owner) + "/" + encodeSegment(repo);
+            String endpoint = API_BASE + "/repos/" + encodeSegment(getOwner()) + "/" + encodeSegment(getRepo());
             HttpResponse resp = executeRequest("GET", endpoint, null, null);
             if (resp.code == 200) {
-                JSONObject repoJson = new JSONObject(resp.body);
-                boolean isPrivate = repoJson.optBoolean("private", false);
-                String defaultBranch = repoJson.optString("default_branch", getBranch());
                 lastError = "";
                 lastSyncTimestamp = System.currentTimeMillis();
                 result.put("ok", true);
-                result.put("fullName", repoJson.optString("full_name", owner + "/" + repo));
-                result.put("isPrivate", isPrivate);
-                result.put("defaultBranch", defaultBranch);
-                result.put("message", "Connected to " + owner + "/" + repo
-                        + (isPrivate ? " (Private Repo)" : " (Public Repo)"));
+                result.put("message", "Connected.");
                 return result;
             } else {
-                String msg = extractGitHubMessage(resp.body, resp.code);
-                lastError = msg;
+                lastError = "Sync unavailable";
                 result.put("ok", false);
-                result.put("code", resp.code);
-                result.put("message", msg);
+                result.put("message", "Could not connect right now.");
                 return result;
             }
         } catch (Exception e) {
-            lastError = e.getMessage() == null ? "Network error" : e.getMessage();
+            lastError = "Network error";
             try {
                 result.put("ok", false);
-                result.put("message", "GitHub connection failed: " + lastError);
+                result.put("message", "Network error.");
             } catch (Exception ignored) {
             }
             return result;
