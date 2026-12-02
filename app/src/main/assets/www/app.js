@@ -10,15 +10,20 @@
         theme: 'oled',
         chats: [],
         users: [],
+        deviceContactsOnApp: [],
+        deviceContactsInvitable: [],
         activeChatId: null,
         messagesByChat: {},
         mediaCache: {},
         chatFilter: 'all',
         chatSearch: '',
+        inChatSearch: '',
         replyTo: null,
         activeTab: 'tabChats',
         authMode: 'login',
         selectedMessage: null,
+        inviteModalMode: 'personal',
+        inviteModalChatId: null,
         recording: false,
         recSeconds: 0,
         recTimer: null,
@@ -122,6 +127,8 @@
 
         if (!state.profile) {
             state.activeChatId = null;
+            state.deviceContactsOnApp = [];
+            state.deviceContactsInvitable = [];
             shellEl.classList.remove('chat-open');
             setAuthMode(state.hasAnyAdmin ? 'login' : 'signup');
             authEl.classList.remove('d-none');
@@ -172,7 +179,7 @@
             pill.textContent = 'Pending';
             heading.textContent = 'Waiting for Approval';
         }
-        document.getElementById('waitUserHandle').textContent = '@' + p.username;
+        document.getElementById('waitUserHandle').textContent = p.phoneDisplay || ('@' + p.username);
     }
 
     function applyTheme(mode, notifyNative) {
@@ -189,6 +196,7 @@
         renderGitHubStatus();
         renderChatsList();
         renderPeopleAndApprovals();
+        renderDeviceContacts();
         renderAccountCard();
     }
 
@@ -240,7 +248,7 @@
         const filtered = state.chats.filter(c => {
             if (state.chatFilter !== 'all' && c.type !== state.chatFilter) return false;
             if (q) {
-                const hay = ((c.title || '') + ' ' + (c.lastMessage || '') + ' ' + (c.peerUsername || '')).toLowerCase();
+                const hay = ((c.title || '') + ' ' + (c.lastMessage || '') + ' ' + (c.peerUsername || '') + ' ' + (c.peerPhone || '')).toLowerCase();
                 return hay.includes(q);
             }
             return true;
@@ -271,9 +279,14 @@
 
             const bottom = el('div', 'chat-row-bottom');
             bottom.appendChild(el('div', 'chat-row-preview', chat.lastMessage || ''));
+
+            const rightFlags = el('div', 'chat-flags');
+            if (chat.muted) rightFlags.appendChild(icon('fa-solid fa-bell-slash'));
+            if (chat.pinned) rightFlags.appendChild(icon('fa-solid fa-thumbtack'));
             if (chat.unreadCount && chat.unreadCount > 0) {
-                bottom.appendChild(el('span', 'unread-badge', String(chat.unreadCount)));
+                rightFlags.appendChild(el('span', 'unread-badge', String(chat.unreadCount)));
             }
+            if (rightFlags.childNodes.length > 0) bottom.appendChild(rightFlags);
 
             body.appendChild(top);
             body.appendChild(bottom);
@@ -281,6 +294,70 @@
             row.appendChild(body);
             container.appendChild(row);
         });
+    }
+
+    function renderDeviceContacts() {
+        const onAppSec = document.getElementById('deviceOnAppSection');
+        const onAppWrap = document.getElementById('deviceOnAppContainer');
+        const invSec = document.getElementById('deviceInviteSection');
+        const invWrap = document.getElementById('deviceInviteContainer');
+        clearEl(onAppWrap);
+        clearEl(invWrap);
+
+        if (state.deviceContactsOnApp.length > 0) {
+            onAppSec.classList.remove('d-none');
+            document.getElementById('deviceOnAppCount').textContent = String(state.deviceContactsOnApp.length);
+            state.deviceContactsOnApp.forEach(c => {
+                const row = el('div', 'user-row');
+                const av = el('div', 'avatar-circle sm');
+                av.style.background = c.avatarColor || '#008069';
+                av.textContent = getInitials(c.contactName || c.displayName);
+
+                const info = el('div', 'flex-grow-1 min-w-0');
+                info.appendChild(el('div', 'fw-semibold text-truncate', c.contactName || c.displayName));
+                info.appendChild(el('div', 'small text-muted-cc mono-text text-truncate',
+                    (c.phoneDisplay || '') + (c.username ? ' · @' + c.username : '')));
+
+                const btn = el('button', 'btn btn-sm cc-btn-primary px-3 flex-shrink-0',
+                    c.status === 'approved' ? 'Chat' : 'Pending');
+                btn.type = 'button';
+                btn.disabled = c.status !== 'approved';
+                btn.addEventListener('click', () => bridge && bridge.createDirectChat(c.username));
+
+                row.appendChild(av);
+                row.appendChild(info);
+                row.appendChild(btn);
+                onAppWrap.appendChild(row);
+            });
+        } else {
+            onAppSec.classList.add('d-none');
+        }
+
+        if (state.deviceContactsInvitable.length > 0) {
+            invSec.classList.remove('d-none');
+            document.getElementById('deviceInviteCount').textContent = String(state.deviceContactsInvitable.length);
+            state.deviceContactsInvitable.forEach(c => {
+                const row = el('div', 'user-row');
+                const av = el('div', 'avatar-circle sm');
+                av.style.background = '#252D35';
+                av.textContent = getInitials(c.contactName || c.phoneDisplay);
+
+                const info = el('div', 'flex-grow-1 min-w-0');
+                info.appendChild(el('div', 'fw-semibold text-truncate', c.contactName || c.phoneDisplay));
+                info.appendChild(el('div', 'small text-muted-cc mono-text text-truncate', c.phoneDisplay || c.phone));
+
+                const btn = el('button', 'btn btn-sm cc-btn-outline px-3 flex-shrink-0', 'Invite');
+                btn.type = 'button';
+                btn.addEventListener('click', () => bridge && bridge.inviteContactBySms(c.phone, c.contactName || ''));
+
+                row.appendChild(av);
+                row.appendChild(info);
+                row.appendChild(btn);
+                invWrap.appendChild(row);
+            });
+        } else {
+            invSec.classList.add('d-none');
+        }
     }
 
     function renderPeopleAndApprovals() {
@@ -304,7 +381,6 @@
             alertBanner.classList.add('d-none');
         }
 
-        // Pending queue (Admin)
         const adminSec = document.getElementById('adminApprovalsSection');
         const pendingWrap = document.getElementById('pendingUsersContainer');
         clearEl(pendingWrap);
@@ -323,7 +399,8 @@
 
                 const info = el('div', 'flex-grow-1 min-w-0');
                 info.appendChild(el('div', 'fw-bold text-truncate', user.displayName || user.username));
-                info.appendChild(el('div', 'small text-muted-cc mono-text', '@' + user.username));
+                const sub = user.phoneDisplay ? (user.phoneDisplay + ' · @' + user.username) : ('@' + user.username);
+                info.appendChild(el('div', 'small text-muted-cc mono-text text-truncate', sub));
 
                 top.appendChild(av);
                 top.appendChild(info);
@@ -347,13 +424,11 @@
             adminSec.classList.add('d-none');
         }
 
-        // Approved Contacts
         const container = document.getElementById('peopleListContainer');
         clearEl(container);
 
         if (approvedPeers.length === 0) {
-            const empty = el('div', 'text-center py-4 text-muted-cc small', 'No contacts yet');
-            container.appendChild(empty);
+            container.appendChild(el('div', 'text-center py-4 text-muted-cc small', 'No contacts yet'));
         } else {
             approvedPeers.forEach(user => {
                 const row = el('div', 'user-row');
@@ -364,7 +439,8 @@
 
                 const info = el('div', 'flex-grow-1 min-w-0');
                 info.appendChild(el('div', 'fw-semibold text-truncate', user.displayName || user.username));
-                info.appendChild(el('div', 'small text-muted-cc mono-text text-truncate', '@' + user.username));
+                const sub = user.phoneDisplay ? (user.phoneDisplay + ' · @' + user.username) : ('@' + user.username);
+                info.appendChild(el('div', 'small text-muted-cc mono-text text-truncate', sub));
 
                 const btnGroup = el('div', 'd-flex align-items-center gap-1 flex-shrink-0');
                 const btnChat = el('button', 'btn btn-sm cc-btn-primary px-3', 'Chat');
@@ -388,7 +464,6 @@
             });
         }
 
-        // Declined Users (Admin)
         const decSec = document.getElementById('declinedUsersSection');
         const decWrap = document.getElementById('declinedUsersContainer');
         clearEl(decWrap);
@@ -403,7 +478,7 @@
 
                 const info = el('div', 'flex-grow-1 min-w-0');
                 info.appendChild(el('div', 'fw-semibold text-truncate', user.displayName || user.username));
-                info.appendChild(el('div', 'small text-muted-cc mono-text', '@' + user.username));
+                info.appendChild(el('div', 'small text-muted-cc mono-text', user.phoneDisplay || ('@' + user.username)));
 
                 const btnApprove = el('button', 'approval-btn-sm approval-btn-approve flex-shrink-0', 'Approve');
                 btnApprove.type = 'button';
@@ -428,10 +503,13 @@
 
         document.getElementById('accountName').textContent = p.displayName || p.username;
         document.getElementById('accountHandle').textContent = '@' + p.username;
+        document.getElementById('accountPhone').textContent = p.phoneDisplay || '';
         document.getElementById('accountRolePill').textContent = p.role === 'admin' ? 'Admin' : 'Member';
 
         const nameEl = document.getElementById('profDisplayName');
+        const phoneEl = document.getElementById('profPhone');
         if (document.activeElement !== nameEl) nameEl.value = p.displayName || '';
+        if (document.activeElement !== phoneEl) phoneEl.value = p.phoneDisplay || p.phone || '';
     }
 
     // ==================== CONVERSATION ====================
@@ -442,6 +520,10 @@
 
         state.activeChatId = chatId;
         state.replyTo = null;
+        state.inChatSearch = '';
+        document.getElementById('inChatSearchBar').classList.add('d-none');
+        document.getElementById('inChatSearchInput').value = '';
+        document.getElementById('inChatSearchCount').textContent = '';
         renderReplyBar();
         hideAttachTray();
 
@@ -464,7 +546,7 @@
             const count = Array.isArray(chat.members) ? chat.members.length : 1;
             subEl.textContent = count + ' members';
         } else {
-            subEl.textContent = '@' + (chat.peerUsername || '');
+            subEl.textContent = chat.peerPhone || ('@' + (chat.peerUsername || ''));
         }
 
         renderChatsList();
@@ -490,13 +572,20 @@
         const myUser = state.profile ? state.profile.username : '';
         const chat = state.chats.find(c => c.id === chatId);
         const isGroup = chat && chat.type === 'group';
+        const q = state.inChatSearch.trim().toLowerCase();
+        let matchCount = 0;
 
         const msgById = {};
         msgs.forEach(m => { msgById[m.id] = m; });
 
         msgs.forEach(msg => {
+            const textStr = String(msg.text || '');
+            const isMatch = q.length > 0 && textStr.toLowerCase().includes(q);
+            if (q.length > 0 && !isMatch) return;
+            if (isMatch) matchCount++;
+
             const isOut = msg.sender === myUser;
-            const row = el('div', 'msg-row ' + (isOut ? 'out' : 'in'));
+            const row = el('div', 'msg-row ' + (isOut ? 'out' : 'in') + (isMatch ? ' search-match' : ''));
             const bubble = el('div', 'msg-bubble');
             bubble.addEventListener('click', () => openMessageActions(msg));
 
@@ -519,7 +608,7 @@
             } else if (msg.type === 'file' && msg.media) {
                 bubble.appendChild(buildFileMediaNode(chatId, msg));
             } else {
-                bubble.appendChild(el('div', 'msg-text', msg.text || ''));
+                bubble.appendChild(el('div', 'msg-text', textStr));
             }
 
             if (msg.reactions && typeof msg.reactions === 'object') {
@@ -537,6 +626,7 @@
             }
 
             const meta = el('div', 'msg-meta');
+            if (msg.starred) meta.appendChild(icon('fa-solid fa-star text-warning'));
             meta.appendChild(el('span', '', formatTime(msg.timestamp)));
             if (isOut) {
                 const st = msg.status || 'local_encrypted';
@@ -551,8 +641,13 @@
             list.appendChild(row);
         });
 
-        const feed = document.getElementById('messagesFeed');
-        feed.scrollTop = feed.scrollHeight;
+        if (q.length > 0) {
+            document.getElementById('inChatSearchCount').textContent = String(matchCount);
+        } else {
+            document.getElementById('inChatSearchCount').textContent = '';
+            const feed = document.getElementById('messagesFeed');
+            feed.scrollTop = feed.scrollHeight;
+        }
     }
 
     function buildImageMediaNode(chatId, msg) {
@@ -658,6 +753,138 @@
         audio.play().catch(() => {});
     }
 
+    // ==================== INVITE LINK, QR, OPTIONS, STAR & FORWARD ====================
+
+    function drawInviteQrMatrix(text) {
+        const canvas = document.getElementById('inviteQrCanvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const size = canvas.width;
+        const cells = 21;
+        const pad = 10;
+        const cell = (size - pad * 2) / cells;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#000000';
+
+        function drawFinder(ox, oy) {
+            for (let r = 0; r < 7; r++) {
+                for (let c = 0; c < 7; c++) {
+                    const border = r === 0 || r === 6 || c === 0 || c === 6;
+                    const core = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+                    if (border || core) {
+                        ctx.fillRect(pad + (ox + c) * cell, pad + (oy + r) * cell, cell + 0.5, cell + 0.5);
+                    }
+                }
+            }
+        }
+        drawFinder(0, 0);
+        drawFinder(cells - 7, 0);
+        drawFinder(0, cells - 7);
+
+        // Deterministic PRNG seeded from invite link text
+        let seed = 2166136261;
+        for (let i = 0; i < text.length; i++) {
+            seed ^= text.charCodeAt(i);
+            seed = Math.imul(seed, 16777619);
+        }
+        for (let r = 0; r < cells; r++) {
+            for (let c = 0; c < cells; c++) {
+                const inFinder = (r < 8 && c < 8) || (r < 8 && c >= cells - 8) || (r >= cells - 8 && c < 8);
+                if (inFinder) continue;
+                seed = Math.imul(seed ^ (r * 31 + c * 17), 2246822519) >>> 0;
+                if ((seed & 3) === 0 || (seed & 7) === 1) {
+                    ctx.fillRect(pad + c * cell, pad + r * cell, cell + 0.5, cell + 0.5);
+                }
+            }
+        }
+    }
+
+    function openInviteLinkModal(mode, chatId) {
+        if (!bridge) return;
+        state.inviteModalMode = mode;
+        state.inviteModalChatId = chatId || null;
+
+        const link = mode === 'group'
+            ? bridge.getGroupInviteLink(chatId)
+            : bridge.getPersonalInviteLink();
+        if (!link) return;
+
+        const titleEl = document.getElementById('inviteModalTitle');
+        clearEl(titleEl);
+        titleEl.appendChild(icon('fa-solid fa-link text-emerald me-2'));
+        titleEl.appendChild(document.createTextNode(mode === 'group' ? 'Group Invite Link' : 'My Invite Link'));
+
+        document.getElementById('inviteLinkText').textContent = link;
+        document.getElementById('btnResetInviteModal').classList.toggle('d-none', mode !== 'group');
+        drawInviteQrMatrix(link);
+        document.getElementById('inviteLinkModal').classList.remove('d-none');
+    }
+
+    function openChatOptionsSheet() {
+        const chat = state.chats.find(c => c.id === state.activeChatId);
+        if (!chat) return;
+        document.getElementById('optPinLabel').textContent = chat.pinned ? 'Unpin Chat' : 'Pin Chat';
+        document.getElementById('optMuteLabel').textContent = chat.muted ? 'Unmute Chat' : 'Mute Chat';
+        document.getElementById('optGroupInvite').classList.toggle('d-none', chat.type !== 'group');
+        document.getElementById('optDeleteChat').classList.toggle('d-none', chat.type === 'vault');
+        document.getElementById('chatOptionsSheet').classList.remove('d-none');
+    }
+
+    function openForwardModal() {
+        const list = document.getElementById('forwardList');
+        clearEl(list);
+        state.chats.forEach(c => {
+            const row = el('div', 'user-row');
+            row.style.cursor = 'pointer';
+            const av = el('div', 'avatar-circle sm');
+            av.style.background = c.avatarColor || '#008069';
+            av.textContent = getInitials(c.title);
+            const name = el('div', 'fw-semibold text-truncate flex-grow-1', c.title || 'Chat');
+            row.appendChild(av);
+            row.appendChild(name);
+            row.addEventListener('click', () => {
+                if (state.selectedMessage && state.activeChatId && bridge) {
+                    bridge.forwardMessage(state.activeChatId, state.selectedMessage.id, c.id);
+                }
+                document.getElementById('forwardModal').classList.add('d-none');
+            });
+            list.appendChild(row);
+        });
+        document.getElementById('forwardModal').classList.remove('d-none');
+    }
+
+    function openStarredModal() {
+        if (!bridge) return;
+        const list = document.getElementById('starredList');
+        clearEl(list);
+        let items = [];
+        try { items = JSON.parse(bridge.getStarredMessages()); } catch (e) {}
+
+        if (!items || items.length === 0) {
+            list.appendChild(el('div', 'text-center py-4 text-muted-cc small', 'No starred messages'));
+        } else {
+            items.forEach(item => {
+                const card = el('div', 'starred-item');
+                const top = el('div', 'd-flex justify-content-between small mb-1');
+                top.appendChild(el('span', 'fw-bold text-emerald', item.chatTitle || 'Chat'));
+                top.appendChild(el('span', 'text-muted-cc', formatTime(item.timestamp)));
+                card.appendChild(top);
+                card.appendChild(el('div', 'small', item.text || 'Media'));
+                card.addEventListener('click', () => {
+                    document.getElementById('starredModal').classList.add('d-none');
+                    if (item.chatId) {
+                        switchTab('tabChats');
+                        openChat(item.chatId);
+                    }
+                });
+                list.appendChild(card);
+            });
+        }
+        document.getElementById('starredModal').classList.remove('d-none');
+    }
+
     // ==================== MODALS & COMPOSER ====================
 
     function openSafetyModal(chatId) {
@@ -682,6 +909,7 @@
 
     function openMessageActions(msg) {
         state.selectedMessage = msg;
+        document.getElementById('actStarLabel').textContent = msg.starred ? 'Unstar' : 'Star';
         document.getElementById('msgActionSheet').classList.remove('d-none');
     }
 
@@ -805,22 +1033,27 @@
 
         document.getElementById('loginForm').addEventListener('submit', (e) => {
             e.preventDefault();
-            const username = document.getElementById('loginUsername').value.trim();
+            const identifier = document.getElementById('loginUsername').value.trim();
             const password = document.getElementById('loginPassword').value;
-            if (!username || !password) {
-                showToast('Enter username and password.', 'warning');
+            if (!identifier || !password) {
+                showToast('Enter phone or username and password.', 'warning');
                 return;
             }
-            if (bridge) bridge.login(username, password);
+            if (bridge) bridge.login(identifier, password);
         });
 
         document.getElementById('signupForm').addEventListener('submit', (e) => {
             e.preventDefault();
+            const phone = document.getElementById('signupPhone').value.trim();
             const username = document.getElementById('signupUsername').value.trim();
             const displayName = document.getElementById('signupDisplayName').value.trim();
             const password = document.getElementById('signupPassword').value;
             const confirm = document.getElementById('signupPasswordConfirm').value;
 
+            if (phone.replace(/[^0-9]/g, '').length < 7) {
+                showToast('Enter a valid phone number.', 'warning');
+                return;
+            }
             if (username.length < 3) {
                 showToast('Username must be at least 3 characters.', 'warning');
                 return;
@@ -834,7 +1067,7 @@
                 return;
             }
             if (bridge) {
-                bridge.signup(username, displayName || username, password, '', '');
+                bridge.signup(username, displayName || username, password, phone, '');
                 document.getElementById('signupPassword').value = '';
                 document.getElementById('signupPasswordConfirm').value = '';
                 updatePasswordStrength('');
@@ -850,6 +1083,52 @@
 
         document.getElementById('btnToggleTheme').addEventListener('click', () => {
             applyTheme(state.theme === 'oled' ? 'light' : 'oled', true);
+        });
+
+        document.getElementById('btnHeaderInvite').addEventListener('click', () => openInviteLinkModal('personal'));
+        document.getElementById('btnMyInviteLink').addEventListener('click', () => openInviteLinkModal('personal'));
+        document.getElementById('btnSettingsInviteLink').addEventListener('click', () => openInviteLinkModal('personal'));
+        document.getElementById('btnStarredMessages').addEventListener('click', openStarredModal);
+
+        document.getElementById('btnSyncContacts').addEventListener('click', () => {
+            if (bridge) bridge.syncDeviceContacts();
+        });
+
+        document.getElementById('btnOpenJoinLinkModal').addEventListener('click', () => {
+            document.getElementById('joinLinkModal').classList.remove('d-none');
+            document.getElementById('joinLinkInput').focus();
+        });
+
+        document.getElementById('joinLinkForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const val = document.getElementById('joinLinkInput').value.trim();
+            if (!val) return;
+            document.getElementById('joinLinkInput').value = '';
+            document.getElementById('joinLinkModal').classList.add('d-none');
+            if (bridge) bridge.openInviteLink(val);
+        });
+
+        document.getElementById('btnShareInviteModal').addEventListener('click', () => {
+            if (!bridge) return;
+            if (state.inviteModalMode === 'group' && state.inviteModalChatId) {
+                bridge.shareGroupInviteLink(state.inviteModalChatId);
+            } else {
+                bridge.sharePersonalInviteLink();
+            }
+        });
+
+        document.getElementById('btnCopyInviteModal').addEventListener('click', () => {
+            if (bridge) bridge.copyToClipboard(document.getElementById('inviteLinkText').textContent);
+        });
+
+        document.getElementById('btnResetInviteModal').addEventListener('click', () => {
+            if (bridge && state.inviteModalMode === 'group' && state.inviteModalChatId) {
+                const nextLink = bridge.resetGroupInviteLink(state.inviteModalChatId);
+                if (nextLink) {
+                    document.getElementById('inviteLinkText').textContent = nextLink;
+                    drawInviteQrMatrix(nextLink);
+                }
+            }
         });
 
         document.getElementById('btnSyncNow').addEventListener('click', (e) => {
@@ -921,13 +1200,66 @@
             e.preventDefault();
             if (!state.profile || !bridge) return;
             const dName = document.getElementById('profDisplayName').value.trim();
-            bridge.updateProfile(dName, '');
+            const phone = document.getElementById('profPhone').value.trim();
+            bridge.updateProfile(dName, phone);
         });
 
         document.getElementById('btnBackToChats').addEventListener('click', closeChatMobile);
-        document.getElementById('btnChatVerify').addEventListener('click', () => openSafetyModal(state.activeChatId));
         document.getElementById('chatHeaderInfoTap').addEventListener('click', () => openSafetyModal(state.activeChatId));
-        document.getElementById('btnChatRefresh').addEventListener('click', () => bridge && bridge.refreshCloudNow());
+        document.getElementById('btnChatMore').addEventListener('click', openChatOptionsSheet);
+
+        // In-Chat Search
+        document.getElementById('btnChatSearchToggle').addEventListener('click', () => {
+            const bar = document.getElementById('inChatSearchBar');
+            const open = bar.classList.toggle('d-none');
+            if (!open) {
+                document.getElementById('inChatSearchInput').focus();
+            } else {
+                state.inChatSearch = '';
+                document.getElementById('inChatSearchInput').value = '';
+                if (state.activeChatId) renderMessages(state.activeChatId);
+            }
+        });
+        document.getElementById('btnCloseInChatSearch').addEventListener('click', () => {
+            document.getElementById('inChatSearchBar').classList.add('d-none');
+            document.getElementById('inChatSearchInput').value = '';
+            state.inChatSearch = '';
+            if (state.activeChatId) renderMessages(state.activeChatId);
+        });
+        document.getElementById('inChatSearchInput').addEventListener('input', (e) => {
+            state.inChatSearch = e.target.value || '';
+            if (state.activeChatId) renderMessages(state.activeChatId);
+        });
+
+        // Chat Options Actions
+        document.getElementById('optPinChat').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (state.activeChatId && bridge) bridge.togglePinChat(state.activeChatId);
+        });
+        document.getElementById('optMuteChat').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (state.activeChatId && bridge) bridge.toggleMuteChat(state.activeChatId);
+        });
+        document.getElementById('optGroupInvite').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (state.activeChatId) openInviteLinkModal('group', state.activeChatId);
+        });
+        document.getElementById('optVerifySafety').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            openSafetyModal(state.activeChatId);
+        });
+        document.getElementById('optRefreshChat').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (bridge) bridge.refreshCloudNow();
+        });
+        document.getElementById('optClearChat').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (state.activeChatId && bridge) bridge.clearChatMessages(state.activeChatId);
+        });
+        document.getElementById('optDeleteChat').addEventListener('click', () => {
+            document.getElementById('chatOptionsSheet').classList.add('d-none');
+            if (state.activeChatId && bridge) bridge.deleteChat(state.activeChatId);
+        });
 
         const msgInput = document.getElementById('messageInput');
         msgInput.addEventListener('input', () => {
@@ -1000,6 +1332,18 @@
             document.getElementById('msgActionSheet').classList.add('d-none');
         });
 
+        document.getElementById('actStarBtn').addEventListener('click', () => {
+            if (state.selectedMessage && state.activeChatId && bridge) {
+                bridge.toggleStarMessage(state.activeChatId, state.selectedMessage.id);
+            }
+            document.getElementById('msgActionSheet').classList.add('d-none');
+        });
+
+        document.getElementById('actForwardBtn').addEventListener('click', () => {
+            document.getElementById('msgActionSheet').classList.add('d-none');
+            if (state.selectedMessage) openForwardModal();
+        });
+
         document.getElementById('actCopyBtn').addEventListener('click', () => {
             if (state.selectedMessage && bridge) bridge.copyToClipboard(state.selectedMessage.text || '');
             document.getElementById('msgActionSheet').classList.add('d-none');
@@ -1034,9 +1378,20 @@
                         openChat(state.chats[0].id);
                     }
                     break;
+                case 'chatDeleted':
+                    state.activeChatId = null;
+                    document.getElementById('appShell').classList.remove('chat-open');
+                    document.getElementById('activeChatView').classList.add('d-none');
+                    document.getElementById('emptyChatState').classList.remove('d-none');
+                    break;
                 case 'usersUpdated':
                     state.users = Array.isArray(data) ? data : [];
                     renderPeopleAndApprovals();
+                    break;
+                case 'contactsSynced':
+                    state.deviceContactsOnApp = (data && Array.isArray(data.onApp)) ? data.onApp : [];
+                    state.deviceContactsInvitable = (data && Array.isArray(data.invitable)) ? data.invitable : [];
+                    renderDeviceContacts();
                     break;
                 case 'messagesUpdated':
                     if (data && data.chatId) {
@@ -1072,6 +1427,12 @@
 
         handleBack: function () {
             if (closeAllModals()) return true;
+            if (!document.getElementById('inChatSearchBar').classList.contains('d-none')) {
+                document.getElementById('inChatSearchBar').classList.add('d-none');
+                state.inChatSearch = '';
+                if (state.activeChatId) renderMessages(state.activeChatId);
+                return true;
+            }
             if (!document.getElementById('attachTray').classList.contains('d-none')) {
                 hideAttachTray();
                 return true;

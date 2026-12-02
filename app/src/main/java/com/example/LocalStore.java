@@ -33,6 +33,7 @@ public final class LocalStore {
     private static final String KEY_USERS = "discovered_users_json";
     private static final String KEY_ETAGS = "github_etags_json";
     private static final String KEY_ROOM_KEYS = "room_keys_b64_json";
+    private static final String KEY_PENDING_INVITE = "pending_invite_uri";
 
     public static final Pattern SAFE_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
 
@@ -177,6 +178,46 @@ public final class LocalStore {
         }
     }
 
+    public synchronized JSONObject findUserByPhone(String rawPhone) {
+        String fullHash = PhoneUtils.hashPhoneCanonical(rawPhone);
+        String suffixHash = PhoneUtils.hashPhoneSuffix(rawPhone);
+        if (fullHash.isEmpty() && suffixHash.isEmpty()) return null;
+
+        JSONObject map = getUsersMap();
+        JSONObject suffixMatch = null;
+        Iterator<String> keys = map.keys();
+        while (keys.hasNext()) {
+            JSONObject u = map.optJSONObject(keys.next());
+            if (u == null) continue;
+            String uFull = u.optString("phoneHash", "");
+            if (!fullHash.isEmpty() && fullHash.equals(uFull)) {
+                return u;
+            }
+            String uSuffix = u.optString("phoneSuffixHash", "");
+            if (suffixMatch == null && !suffixHash.isEmpty() && suffixHash.equals(uSuffix)) {
+                suffixMatch = u;
+            }
+        }
+        return suffixMatch;
+    }
+
+    public synchronized void savePendingInviteUri(String uri) {
+        if (uri == null || uri.trim().isEmpty()) {
+            prefs.edit().remove(KEY_PENDING_INVITE).apply();
+        } else {
+            prefs.edit().putString(KEY_PENDING_INVITE, uri.trim()).apply();
+        }
+    }
+
+    public synchronized String consumePendingInviteUri() {
+        String v = prefs.getString(KEY_PENDING_INVITE, "");
+        if (v != null && !v.isEmpty()) {
+            prefs.edit().remove(KEY_PENDING_INVITE).apply();
+            return v;
+        }
+        return null;
+    }
+
     // --- Chats Metadata ---
 
     public synchronized JSONObject getChatsMap() {
@@ -205,6 +246,25 @@ public final class LocalStore {
     public synchronized JSONObject getChat(String chatId) {
         if (!isValidId(chatId)) return null;
         return getChatsMap().optJSONObject(chatId);
+    }
+
+    public synchronized void deleteChat(String chatId) {
+        if (!isValidId(chatId)) return;
+        JSONObject map = getChatsMap();
+        map.remove(chatId);
+        saveChatsMap(map);
+        clearMessages(chatId);
+    }
+
+    public synchronized void clearMessages(String chatId) {
+        if (!isValidId(chatId)) return;
+        try {
+            File file = resolveSafeChild(messagesDir, chatId + ".json");
+            if (file.exists()) {
+                file.delete();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // --- Room Keys ---

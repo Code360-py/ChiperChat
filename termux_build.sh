@@ -56,11 +56,13 @@ public final class BuildConfig {
 EOF
 
 echo "[1/5] Compiling Android resources with aapt2..."
+# AGP 8+ forbids 'package' in source AndroidManifest.xml, while standalone aapt2 requires it.
+sed 's/<manifest /<manifest package="com.example" /' "$APP_DIR/AndroidManifest.xml" > "$BUILD_DIR/AndroidManifest.xml"
 aapt2 compile --dir "$APP_DIR/res" -o "$BUILD_DIR/res.zip"
 aapt2 link \
   -o "$BIN_DIR/unaligned.apk" \
   -I "$ANDROID_JAR" \
-  --manifest "$APP_DIR/AndroidManifest.xml" \
+  --manifest "$BUILD_DIR/AndroidManifest.xml" \
   -A "$APP_DIR/assets" \
   --java "$GEN_DIR" \
   --rename-manifest-package "$APP_ID" \

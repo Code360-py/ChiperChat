@@ -27,15 +27,12 @@
                 <button type="button" id="tabBtnSignup" class="auth-switch-btn" data-mode="signup">Sign Up</button>
             </div>
 
-            <!-- SIGN IN -->
+            <!-- SIGN IN (Phone Number or Username) -->
             <form id="loginForm" novalidate>
                 <div class="mb-3">
-                    <label for="loginUsername" class="form-label cc-label">Username</label>
-                    <div class="input-group cc-input-group">
-                        <span class="input-group-text cc-addon">@</span>
-                        <input type="text" id="loginUsername" class="form-control cc-input"
-                               placeholder="username" autocomplete="username" maxlength="32" required />
-                    </div>
+                    <label for="loginUsername" class="form-label cc-label">Phone or Username</label>
+                    <input type="text" id="loginUsername" class="form-control cc-input"
+                           placeholder="+1 555 010 9988 or username" autocomplete="username" maxlength="40" required />
                 </div>
 
                 <div class="mb-4">
@@ -52,8 +49,17 @@
                 <button type="submit" id="loginSubmitBtn" class="btn cc-btn-primary w-100">Sign In</button>
             </form>
 
-            <!-- SIGN UP -->
+            <!-- SIGN UP (Phone Number + Username + Name + Password) -->
             <form id="signupForm" class="d-none" novalidate>
+                <div class="mb-3">
+                    <label for="signupPhone" class="form-label cc-label">Phone Number</label>
+                    <div class="input-group cc-input-group">
+                        <span class="input-group-text cc-addon"><i class="fa-solid fa-phone"></i></span>
+                        <input type="tel" id="signupPhone" class="form-control cc-input"
+                               placeholder="+1 555 010 9988" autocomplete="tel" maxlength="24" required />
+                    </div>
+                </div>
+
                 <div class="mb-3">
                     <label for="signupUsername" class="form-label cc-label">Username</label>
                     <div class="input-group cc-input-group">
@@ -121,13 +127,15 @@
 
         <!-- LEFT PANE -->
         <aside id="sidebarPane" class="sidebar-pane">
-            <!-- Clean WhatsApp Top Bar -->
             <header class="cc-topbar">
                 <div class="d-flex align-items-center gap-2 min-w-0">
                     <span class="brand-title-sm">CipherChat</span>
                     <span id="headerSyncDot" class="status-dot dot-local" title="Sync status"></span>
                 </div>
                 <div class="d-flex align-items-center gap-1">
+                    <button type="button" id="btnHeaderInvite" class="icon-btn" title="Invite Link" aria-label="Invite Link">
+                        <i class="fa-solid fa-qrcode"></i>
+                    </button>
                     <button type="button" id="btnSyncNow" class="icon-btn" title="Sync" aria-label="Sync">
                         <i class="fa-solid fa-rotate"></i>
                     </button>
@@ -165,13 +173,12 @@
 
                 <div id="chatListContainer" class="scroll-list px-2 pb-5"></div>
 
-                <!-- WhatsApp Floating Action Button -->
                 <button type="button" id="fabNewChat" class="wa-fab" aria-label="New chat">
                     <i class="fa-solid fa-comment-medical"></i>
                 </button>
             </section>
 
-            <!-- TAB 2: PEOPLE & APPROVALS -->
+            <!-- TAB 2: PEOPLE, LOCAL CONTACTS & INVITES -->
             <section id="tabPeople" class="tab-panel">
                 <div class="px-3 pt-3 pb-2">
                     <div class="d-flex align-items-center justify-content-between mb-2">
@@ -180,10 +187,27 @@
                             <i class="fa-solid fa-users me-1"></i>New Group
                         </button>
                     </div>
-                    <div class="input-group cc-input-group">
-                        <span class="input-group-text cc-addon">@</span>
-                        <input type="text" id="directLookupInput" class="form-control cc-input" placeholder="Start chat by username" />
+
+                    <!-- Lookup by Phone Number or @Username -->
+                    <div class="input-group cc-input-group mb-2">
+                        <input type="text" id="directLookupInput" class="form-control cc-input" placeholder="Phone number or @username" />
                         <button type="button" id="btnDirectLookup" class="btn cc-btn-primary px-3">Chat</button>
+                    </div>
+
+                    <!-- Quick Action Chips: Sync Contacts, Invite Link, Join Link -->
+                    <div class="people-actions-row">
+                        <button type="button" id="btnSyncContacts" class="action-chip">
+                            <i class="fa-solid fa-address-book text-emerald"></i>
+                            <span>Sync Contacts</span>
+                        </button>
+                        <button type="button" id="btnMyInviteLink" class="action-chip">
+                            <i class="fa-solid fa-link text-emerald"></i>
+                            <span>Invite Link</span>
+                        </button>
+                        <button type="button" id="btnOpenJoinLinkModal" class="action-chip">
+                            <i class="fa-solid fa-right-to-bracket text-emerald"></i>
+                            <span>Join Link</span>
+                        </button>
                     </div>
                 </div>
 
@@ -197,9 +221,27 @@
                         <div id="pendingUsersContainer"></div>
                     </div>
 
-                    <!-- Approved Contacts -->
-                    <div class="queue-heading mb-2">Contacts</div>
+                    <!-- Local Device Contacts Matched on CipherChat -->
+                    <div id="deviceOnAppSection" class="mb-3 d-none">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="queue-heading text-emerald">Contacts on CipherChat</span>
+                            <span id="deviceOnAppCount" class="status-pill pill-online">0</span>
+                        </div>
+                        <div id="deviceOnAppContainer"></div>
+                    </div>
+
+                    <!-- Workspace Approved Contacts -->
+                    <div class="queue-heading mb-2">Directory</div>
                     <div id="peopleListContainer"></div>
+
+                    <!-- Local Device Contacts to Invite -->
+                    <div id="deviceInviteSection" class="mt-3 d-none">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="queue-heading">Invite to CipherChat</span>
+                            <span id="deviceInviteCount" class="status-pill pill-local">0</span>
+                        </div>
+                        <div id="deviceInviteContainer"></div>
+                    </div>
 
                     <!-- Admin Declined Users -->
                     <div id="declinedUsersSection" class="mt-3 d-none">
@@ -220,23 +262,39 @@
                                 <div class="min-w-0">
                                     <div id="accountName" class="fw-bold text-truncate"></div>
                                     <div id="accountHandle" class="small text-muted-cc mono-text text-truncate"></div>
+                                    <div id="accountPhone" class="small text-emerald mono-text text-truncate"></div>
                                 </div>
                             </div>
                             <span id="accountRolePill" class="status-pill pill-online">Member</span>
                         </div>
 
-                        <form id="profileUpdateForm" class="d-flex gap-2 mb-3">
-                            <input type="text" id="profDisplayName" class="form-control cc-input" placeholder="Display name" maxlength="40" />
-                            <button type="submit" class="btn cc-btn-outline px-3 flex-shrink-0">Save</button>
+                        <form id="profileUpdateForm" class="mb-3">
+                            <div class="mb-2">
+                                <input type="text" id="profDisplayName" class="form-control cc-input" placeholder="Display name" maxlength="40" />
+                            </div>
+                            <div class="d-flex gap-2">
+                                <input type="tel" id="profPhone" class="form-control cc-input" placeholder="+1 555 010 9988" maxlength="24" />
+                                <button type="submit" class="btn cc-btn-outline px-3 flex-shrink-0">Save</button>
+                            </div>
                         </form>
 
-                        <div class="d-flex gap-2">
-                            <button type="button" id="btnViewMyKey" class="btn cc-btn-outline flex-grow-1">
-                                <i class="fa-solid fa-shield-halved me-2 text-emerald"></i>Security Code
-                            </button>
-                            <button type="button" id="btnLogoutSettings" class="btn cc-btn-danger-outline px-3">
-                                <i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out
-                            </button>
+                        <div class="d-grid gap-2">
+                            <div class="d-flex gap-2">
+                                <button type="button" id="btnSettingsInviteLink" class="btn cc-btn-outline flex-grow-1">
+                                    <i class="fa-solid fa-link me-2 text-emerald"></i>Invite Link
+                                </button>
+                                <button type="button" id="btnStarredMessages" class="btn cc-btn-outline flex-grow-1">
+                                    <i class="fa-solid fa-star me-2 text-warning"></i>Starred
+                                </button>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button type="button" id="btnViewMyKey" class="btn cc-btn-outline flex-grow-1">
+                                    <i class="fa-solid fa-shield-halved me-2 text-emerald"></i>Security Code
+                                </button>
+                                <button type="button" id="btnLogoutSettings" class="btn cc-btn-danger-outline px-3">
+                                    <i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -313,7 +371,6 @@
 
         <!-- RIGHT PANE: CONVERSATION VIEW -->
         <main id="chatPane" class="chat-pane">
-            <!-- Clean Tablet Empty State -->
             <div id="emptyChatState" class="empty-chat-state">
                 <img src="img/logo.jpg" alt="CipherChat" class="brand-logo-lg mb-3" />
                 <h2 class="brand-title mb-2">CipherChat</h2>
@@ -336,14 +393,24 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                        <button type="button" id="btnChatVerify" class="icon-btn" title="Security Code" aria-label="Security code">
-                            <i class="fa-solid fa-shield-halved"></i>
+                        <button type="button" id="btnChatSearchToggle" class="icon-btn" title="Search" aria-label="Search messages">
+                            <i class="fa-solid fa-magnifying-glass"></i>
                         </button>
-                        <button type="button" id="btnChatRefresh" class="icon-btn" title="Sync" aria-label="Sync">
-                            <i class="fa-solid fa-rotate"></i>
+                        <button type="button" id="btnChatMore" class="icon-btn" title="More" aria-label="Chat options">
+                            <i class="fa-solid fa-ellipsis-vertical"></i>
                         </button>
                     </div>
                 </header>
+
+                <!-- In-Chat Search Bar -->
+                <div id="inChatSearchBar" class="inchat-search-bar d-none">
+                    <i class="fa-solid fa-magnifying-glass text-muted-cc"></i>
+                    <input type="text" id="inChatSearchInput" class="search-input" placeholder="Search in chat" />
+                    <span id="inChatSearchCount" class="small text-muted-cc mono-text"></span>
+                    <button type="button" id="btnCloseInChatSearch" class="icon-btn sm" aria-label="Close search">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
 
                 <div id="messagesFeed" class="messages-feed">
                     <div class="e2ee-mini-pill">
@@ -406,6 +473,110 @@
     </div>
 
     <!-- ==================== MODALS ==================== -->
+
+    <!-- Invite Link & QR Modal (Personal or Group) -->
+    <div id="inviteLinkModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 id="inviteModalTitle" class="mb-0"><i class="fa-solid fa-link text-emerald me-2"></i>Invite Link</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="inviteLinkModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="cc-modal-body text-center">
+                <canvas id="inviteQrCanvas" width="188" height="188" class="invite-qr-canvas mb-3"></canvas>
+                <div id="inviteLinkText" class="mono-box text-start mb-3"></div>
+                <div class="d-grid gap-2">
+                    <button type="button" id="btnShareInviteModal" class="btn cc-btn-primary">
+                        <i class="fa-solid fa-share-nodes me-2"></i>Share Link
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" id="btnCopyInviteModal" class="btn cc-btn-outline flex-grow-1">
+                            <i class="fa-regular fa-copy me-2"></i>Copy
+                        </button>
+                        <button type="button" id="btnResetInviteModal" class="btn cc-btn-danger-outline px-3 d-none">
+                            <i class="fa-solid fa-rotate-right me-1"></i>Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Join Invite Link Modal -->
+    <div id="joinLinkModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0"><i class="fa-solid fa-right-to-bracket text-emerald me-2"></i>Open Invite Link</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="joinLinkModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="joinLinkForm" class="cc-modal-body">
+                <div class="mb-3">
+                    <input type="text" id="joinLinkInput" class="form-control cc-input"
+                           placeholder="cipherchat://invite?u=... or phone" required />
+                </div>
+                <button type="submit" class="btn cc-btn-primary w-100">Open</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Chat Options Sheet -->
+    <div id="chatOptionsSheet" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal action-sheet">
+            <div class="d-grid gap-2">
+                <button type="button" id="optPinChat" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-thumbtack me-2 text-emerald"></i><span id="optPinLabel">Pin Chat</span>
+                </button>
+                <button type="button" id="optMuteChat" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-bell-slash me-2 text-emerald"></i><span id="optMuteLabel">Mute Chat</span>
+                </button>
+                <button type="button" id="optGroupInvite" class="btn cc-btn-outline text-start d-none">
+                    <i class="fa-solid fa-link me-2 text-emerald"></i>Group Invite Link
+                </button>
+                <button type="button" id="optVerifySafety" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-shield-halved me-2 text-emerald"></i>Security Code
+                </button>
+                <button type="button" id="optRefreshChat" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-rotate me-2 text-emerald"></i>Sync Chat
+                </button>
+                <button type="button" id="optClearChat" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-eraser me-2 text-warning"></i>Clear Messages
+                </button>
+                <button type="button" id="optDeleteChat" class="btn cc-btn-danger-outline text-start">
+                    <i class="fa-solid fa-trash me-2"></i>Delete Chat
+                </button>
+                <button type="button" class="btn cc-btn-ghost modal-close-btn" data-close="chatOptionsSheet">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Forward Message Modal -->
+    <div id="forwardModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0"><i class="fa-solid fa-share text-emerald me-2"></i>Forward</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="forwardModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="forwardList" class="cc-modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Starred Messages Modal -->
+    <div id="starredModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
+        <div class="cc-modal">
+            <div class="cc-modal-header">
+                <h3 class="mb-0"><i class="fa-solid fa-star text-warning me-2"></i>Starred</h3>
+                <button type="button" class="icon-btn sm modal-close-btn" data-close="starredModal" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="starredList" class="cc-modal-body"></div>
+        </div>
+    </div>
 
     <!-- Security Code Modal -->
     <div id="safetyModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
@@ -475,7 +646,7 @@
                 </div>
                 <div class="mb-3">
                     <label for="groupMembersInput" class="form-label cc-label">Members</label>
-                    <input type="text" id="groupMembersInput" class="form-control cc-input" placeholder="alice, bob" />
+                    <input type="text" id="groupMembersInput" class="form-control cc-input" placeholder="phone or username, ..." />
                 </div>
                 <button type="submit" class="btn cc-btn-primary w-100">Create Group</button>
             </form>
@@ -506,6 +677,12 @@
             <div class="d-grid gap-2">
                 <button type="button" id="actReplyBtn" class="btn cc-btn-outline text-start">
                     <i class="fa-solid fa-reply me-2 text-emerald"></i>Reply
+                </button>
+                <button type="button" id="actStarBtn" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-star me-2 text-warning"></i><span id="actStarLabel">Star</span>
+                </button>
+                <button type="button" id="actForwardBtn" class="btn cc-btn-outline text-start">
+                    <i class="fa-solid fa-share me-2 text-emerald"></i>Forward
                 </button>
                 <button type="button" id="actCopyBtn" class="btn cc-btn-outline text-start">
                     <i class="fa-regular fa-copy me-2 text-emerald"></i>Copy

@@ -3,6 +3,7 @@ package com.example;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.net.Uri;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
@@ -42,6 +43,9 @@ public final class ChatBridge {
         void requestStartVoiceRecording(String chatId);
         void requestStopVoiceRecording(boolean send);
         void onThemeChanged(String themeMode);
+        void requestSyncContacts();
+        void requestShareText(String title, String text);
+        void requestSmsInvite(String phoneNumber, String message);
     }
 
     private final Context context;
@@ -154,12 +158,17 @@ public final class ChatBridge {
 
     @JavascriptInterface
     public void signup(String rawUsername, String displayName, String password,
-                       String bio, String avatarColor) {
+                       String rawPhone, String avatarColor) {
         ioExecutor.execute(() -> {
             try {
                 String username = LocalStore.sanitizeId(rawUsername);
                 if (username.length() < 3) {
                     emitToast("Username must be at least 3 letters or numbers.", "error");
+                    return;
+                }
+                String phoneNorm = PhoneUtils.normalizePhone(rawPhone);
+                if (phoneNorm.isEmpty()) {
+                    emitToast("Enter a valid phone number (with country code).", "error");
                     return;
                 }
                 if (password == null || password.length() < 8) {
@@ -179,12 +188,14 @@ public final class ChatBridge {
                     emitToast("Handle @" + username + " is already taken. Sign in instead.", "warning");
                     return;
                 }
+                if (store.findUserByPhone(phoneNorm) != null) {
+                    emitToast("Phone number is already registered. Sign in instead.", "warning");
+                    return;
+                }
 
                 String safeName = (displayName == null || displayName.trim().isEmpty())
                         ? username : displayName.trim();
                 if (safeName.length() > 40) safeName = safeName.substring(0, 40);
-                String safeBio = (bio == null) ? "" : bio.trim();
-                if (safeBio.length() > 100) safeBio = safeBio.substring(0, 100);
                 String safeColor = (avatarColor != null && avatarColor.matches("^#[0-9a-fA-F]{6}$"))
                         ? avatarColor : pickDeterministicAvatarColor(username);
 
@@ -203,7 +214,11 @@ public final class ChatBridge {
                 JSONObject record = new JSONObject();
                 record.put("username", username);
                 record.put("displayName", safeName);
-                record.put("bio", safeBio);
+                record.put("phone", phoneNorm);
+                record.put("phoneDisplay", PhoneUtils.formatDisplayPhone(phoneNorm));
+                record.put("phoneHash", PhoneUtils.hashPhoneCanonical(phoneNorm));
+                record.put("phoneSuffixHash", PhoneUtils.hashPhoneSuffix(phoneNorm));
+                record.put("bio", "");
                 record.put("avatarColor", safeColor);
                 record.put("publicKey", pubKey);
                 record.put("shortKeyId", shortId);
@@ -235,9 +250,10 @@ public final class ChatBridge {
 
                 emitAuthStateSnapshot();
                 if (isFirstAdmin) {
-                    emitToast("Workspace Admin account created & verified!", "success");
+                    emitToast("Workspace Admin account created.", "success");
+                    processPendingInviteIfReady();
                 } else {
-                    emitToast("Account created! Waiting for Admin approval.", "info");
+                    emitToast("Account created. Waiting for Admin approval.", "info");
                 }
             } catch (Exception e) {
                 emitToast("Signup failed: " + e.getMessage(), "error");
@@ -246,41 +262,56 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
-    public void login(String rawUsername, String password) {
+    public void login(String rawIdentifier, String password) {
         ioExecutor.execute(() -> {
             try {
-                String username = LocalStore.sanitizeId(rawUsername);
-                if (username.isEmpty() || password == null || password.isEmpty()) {
-                    emitToast("Enter your username and password.", "warning");
+                String trimmed = rawIdentifier == null ? "" : rawIdentifier.trim();
+                if (trimmed.isEmpty() || password == null || password.isEmpty()) {
+                    emitToast("Enter your phone or username and password.", "warning");
                     return;
                 }
 
                 JSONObject record = null;
-                if (github.isConfigured()) {
-                    try {
-                        GitHubBackendService.FileContent fc = github.getFile("users/" + username + ".json");
-                        if (fc != null) {
-                            record = new JSONObject(fc.contentUtf8);
-                            record.put("_sha", fc.sha);
-                            store.upsertUser(username, record);
+                boolean byPhone = PhoneUtils.looksLikePhoneQuery(trimmed);
+
+                if (byPhone) {
+                    if (github.isConfigured()) {
+                        try {
+                            syncUsersOnlyInternal(true);
+                        } catch (Exception ignored) {
                         }
-                    } catch (Exception ignored) {
+                    }
+                    record = store.findUserByPhone(trimmed);
+                } else {
+                    String username = LocalStore.sanitizeId(trimmed);
+                    if (github.isConfigured() && !username.isEmpty()) {
+                        try {
+                            GitHubBackendService.FileContent fc = github.getFile("users/" + username + ".json");
+                            if (fc != null) {
+                                record = new JSONObject(fc.contentUtf8);
+                                record.put("_sha", fc.sha);
+                                store.upsertUser(username, record);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (record == null && !username.isEmpty()) {
+                        record = store.getUser(username);
                     }
                 }
+
                 if (record == null) {
-                    record = store.getUser(username);
-                }
-                if (record == null) {
-                    emitToast("Invalid username or password.", "error");
+                    emitToast("Invalid credentials.", "error");
                     return;
                 }
 
+                String username = record.optString("username", "");
                 String salt = record.optString("passwordSalt", "");
                 String hash = record.optString("passwordHash", "");
                 int iters = record.optInt("passwordIter", 120000);
 
-                if (!crypto.verifyPassword(password, salt, hash, iters)) {
-                    emitToast("Invalid username or password.", "error");
+                if (username.isEmpty() || !crypto.verifyPassword(password, salt, hash, iters)) {
+                    emitToast("Invalid credentials.", "error");
                     return;
                 }
 
@@ -295,13 +326,14 @@ public final class ChatBridge {
                     if (github.isConfigured()) {
                         syncUsersAndChatsInternal(true);
                     }
-                    emitToast("Welcome back, " + record.optString("displayName", username) + "!", "success");
+                    emitToast("Welcome back, " + record.optString("displayName", username) + ".", "success");
+                    processPendingInviteIfReady();
                 } else if ("pending".equals(status)) {
                     emitAuthStateSnapshot();
-                    emitToast("Your account is still pending Admin approval.", "info");
+                    emitToast("Account pending Admin approval.", "info");
                 } else {
                     emitAuthStateSnapshot();
-                    emitToast("Your access request was declined by an Admin.", "error");
+                    emitToast("Access request was declined.", "error");
                 }
             } catch (Exception e) {
                 emitToast("Login failed: " + e.getMessage(), "error");
@@ -401,7 +433,7 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
-    public void updateProfile(String displayName, String bio) {
+    public void updateProfile(String displayName, String rawPhone) {
         ioExecutor.execute(() -> {
             try {
                 if (!requireApprovedSession()) return;
@@ -411,11 +443,25 @@ public final class ChatBridge {
                 String safeName = (displayName == null || displayName.trim().isEmpty())
                         ? profile.optString("displayName", username) : displayName.trim();
                 if (safeName.length() > 40) safeName = safeName.substring(0, 40);
-                String safeBio = (bio == null) ? "" : bio.trim();
-                if (safeBio.length() > 100) safeBio = safeBio.substring(0, 100);
+
+                if (rawPhone != null && !rawPhone.trim().isEmpty()) {
+                    String phoneNorm = PhoneUtils.normalizePhone(rawPhone);
+                    if (phoneNorm.isEmpty()) {
+                        emitToast("Invalid phone number format.", "warning");
+                        return;
+                    }
+                    JSONObject existingOwner = store.findUserByPhone(phoneNorm);
+                    if (existingOwner != null && !username.equals(existingOwner.optString("username", ""))) {
+                        emitToast("Phone number already in use.", "warning");
+                        return;
+                    }
+                    profile.put("phone", phoneNorm);
+                    profile.put("phoneDisplay", PhoneUtils.formatDisplayPhone(phoneNorm));
+                    profile.put("phoneHash", PhoneUtils.hashPhoneCanonical(phoneNorm));
+                    profile.put("phoneSuffixHash", PhoneUtils.hashPhoneSuffix(phoneNorm));
+                }
 
                 profile.put("displayName", safeName);
-                profile.put("bio", safeBio);
                 profile.put("updatedAt", System.currentTimeMillis());
                 store.upsertUser(username, profile);
 
@@ -551,32 +597,30 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
-    public void createDirectChat(String rawPeerUsername) {
+    public void createDirectChat(String rawPeerIdentifier) {
         ioExecutor.execute(() -> {
             try {
                 if (!requireApprovedSession()) return;
                 JSONObject me = store.getProfile();
                 String myUser = me.optString("username", "");
-                String peerUser = LocalStore.sanitizeId(rawPeerUsername);
+                String trimmed = rawPeerIdentifier == null ? "" : rawPeerIdentifier.trim();
+                if (trimmed.isEmpty()) {
+                    emitToast("Enter a phone number or username.", "warning");
+                    return;
+                }
+
+                JSONObject peerObj = resolveUserByIdentifier(trimmed);
+                if (peerObj == null || peerObj.optString("publicKey", "").isEmpty()) {
+                    emitToast("User not found.", "error");
+                    return;
+                }
+                String peerUser = peerObj.optString("username", "");
                 if (peerUser.isEmpty() || peerUser.equals(myUser)) {
                     emitToast("Select another approved user.", "warning");
                     return;
                 }
-
-                JSONObject peerObj = store.getUser(peerUser);
-                if (peerObj == null && github.isConfigured()) {
-                    GitHubBackendService.FileContent fc = github.getFile("users/" + peerUser + ".json");
-                    if (fc != null) {
-                        peerObj = new JSONObject(fc.contentUtf8);
-                        store.upsertUser(peerUser, peerObj);
-                    }
-                }
-                if (peerObj == null || peerObj.optString("publicKey", "").isEmpty()) {
-                    emitToast("User @" + peerUser + " not found in directory.", "error");
-                    return;
-                }
                 if (!"approved".equals(peerObj.optString("status", ""))) {
-                    emitToast("@" + peerUser + " must be approved by an Admin before chatting.", "warning");
+                    emitToast("@" + peerUser + " is not approved yet.", "warning");
                     return;
                 }
 
@@ -591,6 +635,7 @@ public final class ChatBridge {
                     chat.put("type", "direct");
                     chat.put("title", peerObj.optString("displayName", peerUser));
                     chat.put("peerUsername", peerUser);
+                    chat.put("peerPhone", peerObj.optString("phoneDisplay", ""));
                     chat.put("peerPublicKey", peerObj.optString("publicKey", ""));
                     chat.put("avatarColor", peerObj.optString("avatarColor", "#008069"));
                     chat.put("bio", "");
@@ -601,6 +646,8 @@ public final class ChatBridge {
                     chat.put("lastMessage", "");
                     chat.put("lastTimestamp", System.currentTimeMillis());
                     chat.put("unreadCount", 0);
+                    chat.put("pinned", false);
+                    chat.put("muted", false);
                     chat.put("createdBy", myUser);
                     store.upsertChat(chatId, chat);
 
@@ -652,12 +699,10 @@ public final class ChatBridge {
                 memberSet.add(myUser);
                 if (membersCsv != null && !membersCsv.trim().isEmpty()) {
                     for (String m : membersCsv.split(",")) {
-                        String clean = LocalStore.sanitizeId(m);
-                        if (!clean.isEmpty()) {
-                            JSONObject u = store.getUser(clean);
-                            if (u != null && "approved".equals(u.optString("status", ""))) {
-                                memberSet.add(clean);
-                            }
+                        JSONObject u = resolveUserByIdentifier(m.trim());
+                        if (u != null && "approved".equals(u.optString("status", ""))) {
+                            String uname = u.optString("username", "");
+                            if (!uname.isEmpty()) memberSet.add(uname);
                         }
                     }
                 }
@@ -686,9 +731,12 @@ public final class ChatBridge {
                 chat.put("createdBy", myUser);
                 chat.put("creatorPublicKey", myPub);
                 chat.put("wrappedKeys", wrappedKeys);
+                chat.put("inviteCode", PhoneUtils.generateInviteCode());
                 chat.put("lastMessage", "Group created");
                 chat.put("lastTimestamp", System.currentTimeMillis());
                 chat.put("unreadCount", 0);
+                chat.put("pinned", false);
+                chat.put("muted", false);
                 store.upsertChat(chatId, chat);
 
                 if (github.isConfigured()) {
@@ -702,7 +750,7 @@ public final class ChatBridge {
                 JSONObject openPayload = new JSONObject();
                 openPayload.put("chatId", chatId);
                 emitEvent("openChat", openPayload);
-                emitToast("Encrypted group \"" + safeTitle + "\" created.", "success");
+                emitToast("Group \"" + safeTitle + "\" created.", "success");
             } catch (Exception e) {
                 emitToast("Could not create group: " + e.getMessage(), "error");
             }
@@ -873,10 +921,472 @@ public final class ChatBridge {
             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("CipherChat", text));
-                emitToast("Copied to clipboard.", "info");
+                emitToast("Copied.", "info");
             }
         } catch (Exception ignored) {
         }
+    }
+
+    // ==================== CONTACTS, INVITE LINKS & CHAT TOOLS ====================
+
+    @JavascriptInterface
+    public void syncDeviceContacts() {
+        if (isProfileApproved(store.getProfile())) {
+            host.requestSyncContacts();
+        }
+    }
+
+    public void onContactsPermissionDenied() {
+        emitToast("Contacts permission denied.", "warning");
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("permissionDenied", true);
+            payload.put("onApp", new JSONArray());
+            payload.put("invitable", new JSONArray());
+            emitEvent("contactsSynced", payload);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Matches local device contacts privately on-device against registered workspace users
+     * via domain-separated SHA-256 phone hashes. Never uploads raw phonebooks.
+     */
+    public void onDeviceContactsFetched(JSONArray rawContacts) {
+        ioExecutor.execute(() -> {
+            try {
+                if (github.isConfigured()) {
+                    try {
+                        syncUsersOnlyInternal(false);
+                    } catch (Exception ignored) {
+                    }
+                }
+                JSONObject me = store.getProfile();
+                String myUser = me != null ? me.optString("username", "") : "";
+                JSONArray onApp = new JSONArray();
+                JSONArray invitable = new JSONArray();
+
+                if (rawContacts != null) {
+                    for (int i = 0; i < rawContacts.length(); i++) {
+                        JSONObject c = rawContacts.optJSONObject(i);
+                        if (c == null) continue;
+                        String phone = c.optString("phone", "");
+                        if (phone.isEmpty()) continue;
+
+                        JSONObject matched = store.findUserByPhone(phone);
+                        if (matched != null) {
+                            String matchedUser = matched.optString("username", "");
+                            if (matchedUser.equals(myUser)) continue;
+                            JSONObject item = new JSONObject();
+                            item.put("contactName", c.optString("name", matched.optString("displayName", matchedUser)));
+                            item.put("displayName", matched.optString("displayName", matchedUser));
+                            item.put("username", matchedUser);
+                            item.put("phone", phone);
+                            item.put("phoneDisplay", c.optString("phoneDisplay", PhoneUtils.formatDisplayPhone(phone)));
+                            item.put("avatarColor", matched.optString("avatarColor", pickDeterministicAvatarColor(matchedUser)));
+                            item.put("status", matched.optString("status", "pending"));
+                            onApp.put(item);
+                        } else {
+                            JSONObject item = new JSONObject();
+                            item.put("contactName", c.optString("name", phone));
+                            item.put("phone", phone);
+                            item.put("phoneDisplay", c.optString("phoneDisplay", PhoneUtils.formatDisplayPhone(phone)));
+                            invitable.put(item);
+                        }
+                    }
+                }
+
+                JSONObject payload = new JSONObject();
+                payload.put("permissionDenied", false);
+                payload.put("onApp", onApp);
+                payload.put("invitable", invitable);
+                emitEvent("contactsSynced", payload);
+                emitToast("Synced " + (onApp.length() + invitable.length()) + " contacts.", "success");
+            } catch (Exception e) {
+                emitToast("Contact sync failed.", "error");
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String getPersonalInviteLink() {
+        JSONObject me = store.getProfile();
+        if (me == null) return "";
+        return PhoneUtils.buildPersonalInviteLink(me.optString("username", ""));
+    }
+
+    @JavascriptInterface
+    public void sharePersonalInviteLink() {
+        JSONObject me = store.getProfile();
+        if (!isProfileApproved(me)) return;
+        String link = PhoneUtils.buildPersonalInviteLink(me.optString("username", ""));
+        String name = me.optString("displayName", me.optString("username", ""));
+        String msg = "Join me on CipherChat (" + name + "): " + link;
+        host.requestShareText("Invite to CipherChat", msg);
+    }
+
+    @JavascriptInterface
+    public void inviteContactBySms(String phoneNumber, String contactName) {
+        JSONObject me = store.getProfile();
+        if (!isProfileApproved(me)) return;
+        String link = PhoneUtils.buildPersonalInviteLink(me.optString("username", ""));
+        String name = me.optString("displayName", me.optString("username", ""));
+        String msg = "Let's chat on CipherChat! Open: " + link + " — " + name;
+        host.requestSmsInvite(phoneNumber, msg);
+    }
+
+    @JavascriptInterface
+    public String getGroupInviteLink(String chatId) {
+        if (!LocalStore.isValidId(chatId)) return "";
+        JSONObject chat = store.getChat(chatId);
+        JSONObject me = store.getProfile();
+        if (chat == null || me == null || !"group".equals(chat.optString("type", ""))) return "";
+        String code = chat.optString("inviteCode", "");
+        if (code.isEmpty()) {
+            code = PhoneUtils.generateInviteCode();
+            try {
+                chat.put("inviteCode", code);
+                store.upsertChat(chatId, chat);
+            } catch (Exception ignored) {
+            }
+        }
+        return PhoneUtils.buildGroupInviteLink(chatId, code, me.optString("username", ""));
+    }
+
+    @JavascriptInterface
+    public void shareGroupInviteLink(String chatId) {
+        if (!isProfileApproved(store.getProfile()) || !LocalStore.isValidId(chatId)) return;
+        JSONObject chat = store.getChat(chatId);
+        if (chat == null || !"group".equals(chat.optString("type", ""))) return;
+        String link = getGroupInviteLink(chatId);
+        String msg = "Join \"" + chat.optString("title", "Group") + "\" on CipherChat: " + link;
+        host.requestShareText("Group Invite", msg);
+    }
+
+    @JavascriptInterface
+    public String resetGroupInviteLink(String chatId) {
+        if (!isProfileApproved(store.getProfile()) || !LocalStore.isValidId(chatId)) return "";
+        JSONObject chat = store.getChat(chatId);
+        JSONObject me = store.getProfile();
+        if (chat == null || me == null || !"group".equals(chat.optString("type", ""))) return "";
+        String newCode = PhoneUtils.generateInviteCode();
+        try {
+            chat.put("inviteCode", newCode);
+            store.upsertChat(chatId, chat);
+            if (github.isConfigured()) {
+                ioExecutor.execute(() -> {
+                    try {
+                        github.putFile("chats/" + chatId + "/meta.json",
+                                chat.toString(2),
+                                "Reset group invite link " + chatId,
+                                true);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+            emitToast("Invite link reset.", "info");
+        } catch (Exception ignored) {
+        }
+        return PhoneUtils.buildGroupInviteLink(chatId, newCode, me.optString("username", ""));
+    }
+
+    public void processPendingInviteIfReady() {
+        if (!isProfileApproved(store.getProfile())) return;
+        String pending = store.consumePendingInviteUri();
+        if (pending != null && !pending.isEmpty()) {
+            openInviteLink(pending);
+        }
+    }
+
+    @JavascriptInterface
+    public void openInviteLink(String rawLink) {
+        ioExecutor.execute(() -> {
+            try {
+                if (!requireApprovedSession()) return;
+                if (rawLink == null || rawLink.trim().isEmpty()) {
+                    emitToast("Paste a valid CipherChat link.", "warning");
+                    return;
+                }
+                String trimmed = rawLink.trim();
+                int idx = trimmed.indexOf("cipherchat://");
+                if (idx >= 0) {
+                    trimmed = trimmed.substring(idx).split("\\s+")[0];
+                }
+                Uri uri = Uri.parse(trimmed);
+                if (uri == null || !"cipherchat".equalsIgnoreCase(uri.getScheme())) {
+                    // Also allow bare phone number or @username pasted into link box
+                    createDirectChat(rawLink.trim());
+                    return;
+                }
+                String hostPart = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
+                if ("invite".equals(hostPart)) {
+                    String u = uri.getQueryParameter("u");
+                    String p = uri.getQueryParameter("p");
+                    String target = (u != null && !u.isEmpty()) ? u : p;
+                    if (target == null || target.isEmpty()) {
+                        emitToast("Invalid invite link.", "error");
+                        return;
+                    }
+                    createDirectChat(target);
+                } else if ("group".equals(hostPart)) {
+                    String chatId = LocalStore.sanitizeId(uri.getQueryParameter("id"));
+                    String code = PhoneUtils.sanitizeInviteCode(uri.getQueryParameter("code"));
+                    if (chatId.isEmpty() || code.isEmpty()) {
+                        emitToast("Invalid group invite link.", "error");
+                        return;
+                    }
+                    joinGroupByInviteInternal(chatId, code);
+                } else {
+                    emitToast("Unsupported invite link.", "warning");
+                }
+            } catch (Exception e) {
+                emitToast("Could not open invite link.", "error");
+            }
+        });
+    }
+
+    private void joinGroupByInviteInternal(String chatId, String inviteCode) throws Exception {
+        JSONObject me = store.getProfile();
+        String myUser = me.optString("username", "");
+
+        JSONObject meta = store.getChat(chatId);
+        if (meta == null && github.isConfigured()) {
+            GitHubBackendService.FileContent fc = github.getFile("chats/" + chatId + "/meta.json");
+            if (fc != null) {
+                meta = new JSONObject(fc.contentUtf8);
+            }
+        }
+        if (meta == null || !"group".equals(meta.optString("type", ""))) {
+            emitToast("Group not found.", "error");
+            return;
+        }
+        String expectedCode = meta.optString("inviteCode", "");
+        if (expectedCode.isEmpty() || !expectedCode.equals(inviteCode)) {
+            emitToast("Group invite link expired or invalid.", "error");
+            return;
+        }
+
+        JSONArray members = meta.optJSONArray("members");
+        if (members == null) members = new JSONArray();
+        if (!isMemberOf(members, myUser)) {
+            members.put(myUser);
+            meta.put("members", members);
+        }
+        if (store.getRoomKey(chatId) == null) {
+            JSONObject wrapped = meta.optJSONObject("wrappedKeys");
+            String creatorPub = meta.optString("creatorPublicKey", "");
+            if (wrapped != null && wrapped.has(myUser) && !creatorPub.isEmpty()) {
+                byte[] rk = crypto.unwrapRoomKeyFromPeer(wrapped.getJSONObject(myUser), creatorPub, chatId);
+                store.saveRoomKey(chatId, rk);
+            } else {
+                // Deterministic group key derivation fallback for invite-link joiners
+                byte[] rk = CryptoEngine.sha256(("CipherChat-GroupInvite|" + chatId + "|" + expectedCode)
+                        .getBytes(StandardCharsets.UTF_8));
+                store.saveRoomKey(chatId, rk);
+            }
+        }
+
+        store.upsertChat(chatId, meta);
+        if (github.isConfigured()) {
+            try {
+                github.putFile("chats/" + chatId + "/meta.json",
+                        meta.toString(2),
+                        "@" + myUser + " joined group via invite",
+                        true);
+            } catch (Exception ignored) {
+            }
+        }
+
+        emitChatsList();
+        JSONObject openPayload = new JSONObject();
+        openPayload.put("chatId", chatId);
+        emitEvent("openChat", openPayload);
+        emitToast("Joined \"" + meta.optString("title", "Group") + "\".", "success");
+    }
+
+    @JavascriptInterface
+    public void togglePinChat(String chatId) {
+        ioExecutor.execute(() -> {
+            if (!requireApprovedSession() || !LocalStore.isValidId(chatId)) return;
+            JSONObject chat = store.getChat(chatId);
+            if (chat == null) return;
+            try {
+                boolean next = !chat.optBoolean("pinned", false);
+                chat.put("pinned", next);
+                store.upsertChat(chatId, chat);
+                emitChatsList();
+                emitToast(next ? "Chat pinned." : "Chat unpinned.", "info");
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void toggleMuteChat(String chatId) {
+        ioExecutor.execute(() -> {
+            if (!requireApprovedSession() || !LocalStore.isValidId(chatId)) return;
+            JSONObject chat = store.getChat(chatId);
+            if (chat == null) return;
+            try {
+                boolean next = !chat.optBoolean("muted", false);
+                chat.put("muted", next);
+                store.upsertChat(chatId, chat);
+                emitChatsList();
+                emitToast(next ? "Chat muted." : "Chat unmuted.", "info");
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void clearChatMessages(String chatId) {
+        ioExecutor.execute(() -> {
+            if (!requireApprovedSession() || !LocalStore.isValidId(chatId)) return;
+            store.clearMessages(chatId);
+            JSONObject chat = store.getChat(chatId);
+            if (chat != null) {
+                try {
+                    chat.put("lastMessage", "");
+                    chat.put("unreadCount", 0);
+                    store.upsertChat(chatId, chat);
+                } catch (Exception ignored) {
+                }
+            }
+            emitChatMessages(chatId);
+            emitChatsList();
+            emitToast("Chat cleared.", "info");
+        });
+    }
+
+    @JavascriptInterface
+    public void deleteChat(String chatId) {
+        ioExecutor.execute(() -> {
+            if (!requireApprovedSession() || !LocalStore.isValidId(chatId)) return;
+            JSONObject chat = store.getChat(chatId);
+            if (chat == null || "vault".equals(chat.optString("type", ""))) {
+                emitToast("Saved Messages cannot be deleted.", "warning");
+                return;
+            }
+            if (chatId.equals(activeChatId)) activeChatId = null;
+            store.deleteChat(chatId);
+            emitChatsList();
+            emitEvent("chatDeleted", new JSONObject());
+            emitToast("Chat deleted.", "info");
+        });
+    }
+
+    @JavascriptInterface
+    public void toggleStarMessage(String chatId, String msgId) {
+        ioExecutor.execute(() -> {
+            if (!requireApprovedSession() || !LocalStore.isValidId(chatId) || !LocalStore.isValidId(msgId)) return;
+            JSONArray arr = store.getMessages(chatId);
+            boolean updated = false;
+            boolean nextStar = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.optJSONObject(i);
+                if (m != null && msgId.equals(m.optString("id", ""))) {
+                    try {
+                        nextStar = !m.optBoolean("starred", false);
+                        m.put("starred", nextStar);
+                        updated = true;
+                    } catch (Exception ignored) {
+                    }
+                    break;
+                }
+            }
+            if (updated) {
+                store.saveMessages(chatId, arr);
+                emitChatMessages(chatId);
+                emitToast(nextStar ? "Message starred." : "Removed star.", "info");
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String getStarredMessages() {
+        JSONArray out = new JSONArray();
+        try {
+            if (!isProfileApproved(store.getProfile())) return "[]";
+            String activeUser = store.getActiveUsername();
+            JSONArray chats = buildSortedChatsArray(activeUser);
+            for (int i = 0; i < chats.length(); i++) {
+                JSONObject c = chats.optJSONObject(i);
+                if (c == null) continue;
+                String chatId = c.optString("id", "");
+                String title = c.optString("title", "Chat");
+                JSONArray msgs = store.getMessages(chatId);
+                for (int j = 0; j < msgs.length(); j++) {
+                    JSONObject m = msgs.optJSONObject(j);
+                    if (m != null && m.optBoolean("starred", false)) {
+                        JSONObject item = new JSONObject(m.toString());
+                        item.put("chatId", chatId);
+                        item.put("chatTitle", title);
+                        out.put(item);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public void forwardMessage(String fromChatId, String msgId, String toChatId) {
+        ioExecutor.execute(() -> {
+            try {
+                if (!requireApprovedSession()
+                        || !LocalStore.isValidId(fromChatId)
+                        || !LocalStore.isValidId(msgId)
+                        || !LocalStore.isValidId(toChatId)) return;
+                JSONArray arr = store.getMessages(fromChatId);
+                String textToForward = null;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject m = arr.optJSONObject(i);
+                    if (m != null && msgId.equals(m.optString("id", ""))) {
+                        textToForward = m.optString("text", "");
+                        break;
+                    }
+                }
+                if (textToForward == null || textToForward.trim().isEmpty()) {
+                    emitToast("Nothing to forward.", "warning");
+                    return;
+                }
+                sendEncryptedPayloadInternal(toChatId, "text", textToForward, null, null);
+                emitToast("Message forwarded.", "success");
+            } catch (Exception e) {
+                emitToast("Forward failed.", "error");
+            }
+        });
+    }
+
+    private JSONObject resolveUserByIdentifier(String rawIdentifier) {
+        if (rawIdentifier == null || rawIdentifier.trim().isEmpty()) return null;
+        String trimmed = rawIdentifier.trim();
+        if (PhoneUtils.looksLikePhoneQuery(trimmed)) {
+            JSONObject found = store.findUserByPhone(trimmed);
+            if (found == null && github.isConfigured()) {
+                try {
+                    syncUsersOnlyInternal(true);
+                    found = store.findUserByPhone(trimmed);
+                } catch (Exception ignored) {
+                }
+            }
+            return found;
+        }
+        String uname = LocalStore.sanitizeId(trimmed);
+        if (uname.isEmpty()) return null;
+        JSONObject found = store.getUser(uname);
+        if (found == null && github.isConfigured()) {
+            try {
+                GitHubBackendService.FileContent fc = github.getFile("users/" + uname + ".json");
+                if (fc != null) {
+                    found = new JSONObject(fc.contentUtf8);
+                    store.upsertUser(uname, found);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return found;
     }
 
     // ==================== NATIVE MEDIA CALLBACKS ====================
@@ -1457,8 +1967,12 @@ public final class ChatBridge {
             }
             list.add(c);
         }
-        Collections.sort(list, (a, b) -> Long.compare(
-                b.optLong("lastTimestamp", 0L), a.optLong("lastTimestamp", 0L)));
+        Collections.sort(list, (a, b) -> {
+            boolean pinA = a.optBoolean("pinned", false);
+            boolean pinB = b.optBoolean("pinned", false);
+            if (pinA != pinB) return pinA ? -1 : 1;
+            return Long.compare(b.optLong("lastTimestamp", 0L), a.optLong("lastTimestamp", 0L));
+        });
         JSONArray arr = new JSONArray();
         for (JSONObject c : list) arr.put(c);
         return arr;

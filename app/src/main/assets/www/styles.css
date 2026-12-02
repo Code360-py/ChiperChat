@@ -1317,3 +1317,71 @@ input, textarea, pre, .mono-box, .msg-text {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
 }
+
+/* ==================== CONTACTS, INVITE & CHAT TOOLS ==================== */
+.people-actions-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.action-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 9px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 54px;
+}
+
+.action-chip:active {
+    background: var(--bg-elevated);
+}
+
+.inchat-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+
+.invite-qr-canvas {
+    border-radius: 16px;
+    background: #FFFFFF;
+    padding: 8px;
+    display: inline-block;
+}
+
+.chat-flags {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    flex-shrink: 0;
+}
+
+.msg-row.search-match .msg-bubble {
+    outline: 1.5px solid var(--accent);
+}
+
+.starred-item {
+    background: var(--bg-app);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+}
+

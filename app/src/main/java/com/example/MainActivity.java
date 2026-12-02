@@ -13,6 +13,7 @@ import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.View;
@@ -28,12 +29,15 @@ import android.widget.FrameLayout;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Pure Java Android Activity (zero Kotlin, zero AndroidX dependencies — directly buildable
@@ -48,6 +52,7 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
     private static final int REQ_PICK_IMAGE = 1001;
     private static final int REQ_PICK_DOCUMENT = 1002;
     private static final int REQ_AUDIO_PERMISSION = 1003;
+    private static final int REQ_CONTACTS_PERMISSION = 1004;
 
     private static final String START_URL = "file:///android_asset/www/index.html";
 
@@ -119,6 +124,9 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
                 super.onPageFinished(view, url);
                 pageLoaded = true;
                 applySafeAreaInsetsToWebView();
+                if (chatBridge != null) {
+                    chatBridge.processPendingInviteIfReady();
+                }
             }
         });
 
@@ -150,9 +158,31 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
         setContentView(root);
         configureEdgeToEdge(localStore.getThemeMode());
         root.requestApplyInsets();
+        captureInviteIntent(getIntent());
         webView.loadUrl(START_URL);
 
         registerBackHandler();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureInviteIntent(intent);
+        if (pageLoaded && chatBridge != null) {
+            chatBridge.processPendingInviteIfReady();
+        }
+    }
+
+    private void captureInviteIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data != null && "cipherchat".equalsIgnoreCase(data.getScheme())) {
+            String raw = data.toString();
+            if (raw.length() <= 512) {
+                localStore.savePendingInviteUri(raw);
+            }
+        }
     }
 
     @Override
@@ -328,6 +358,47 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
     }
 
     @Override
+    public void requestSyncContacts() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS_PERMISSION);
+                return;
+            }
+            readDeviceContactsAsync();
+        });
+    }
+
+    @Override
+    public void requestShareText(String title, String text) {
+        runOnUiThread(() -> {
+            try {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                startActivity(Intent.createChooser(share, title == null ? "Share" : title));
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @Override
+    public void requestSmsInvite(String phoneNumber, String message) {
+        runOnUiThread(() -> {
+            String cleanPhone = phoneNumber == null ? "" : phoneNumber.replaceAll("[^0-9+]", "");
+            try {
+                if (!cleanPhone.isEmpty()) {
+                    Intent smsIntent = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + cleanPhone));
+                    smsIntent.putExtra("sms_body", message == null ? "" : message);
+                    startActivity(smsIntent);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            requestShareText("Invite to CipherChat", message);
+        });
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_AUDIO_PERMISSION) {
@@ -336,7 +407,64 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
             } else {
                 chatBridge.notifyVoiceState(false, "Microphone permission denied.");
             }
+        } else if (requestCode == REQ_CONTACTS_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                readDeviceContactsAsync();
+            } else {
+                chatBridge.onContactsPermissionDenied();
+            }
         }
+    }
+
+    private void readDeviceContactsAsync() {
+        new Thread(() -> {
+            JSONArray list = new JSONArray();
+            Set<String> seenKeys = new HashSet<>();
+            String[] projection = new String[]{
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER
+            };
+            try (Cursor cursor = getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY + " ASC"
+            )) {
+                if (cursor != null) {
+                    int nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY);
+                    int numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                    int normIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER);
+
+                    while (cursor.moveToNext() && list.length() < 500) {
+                        String rawName = nameIdx >= 0 ? cursor.getString(nameIdx) : "";
+                        String rawNum = normIdx >= 0 ? cursor.getString(normIdx) : null;
+                        if (rawNum == null || rawNum.trim().isEmpty()) {
+                            rawNum = numIdx >= 0 ? cursor.getString(numIdx) : "";
+                        }
+                        String normalized = PhoneUtils.normalizePhone(rawNum);
+                        if (normalized.isEmpty()) continue;
+
+                        String dedupeKey = PhoneUtils.matchingSuffix(normalized);
+                        if (dedupeKey.isEmpty() || !seenKeys.add(dedupeKey)) continue;
+
+                        String safeName = (rawName == null || rawName.trim().isEmpty())
+                                ? PhoneUtils.formatDisplayPhone(normalized)
+                                : rawName.trim();
+                        if (safeName.length() > 60) safeName = safeName.substring(0, 60);
+
+                        JSONObject item = new JSONObject();
+                        item.put("name", safeName);
+                        item.put("phone", normalized);
+                        item.put("phoneDisplay", PhoneUtils.formatDisplayPhone(normalized));
+                        list.put(item);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            chatBridge.onDeviceContactsFetched(list);
+        }).start();
     }
 
     @Override
