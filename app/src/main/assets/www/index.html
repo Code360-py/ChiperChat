@@ -194,7 +194,7 @@
                         <button type="button" id="btnDirectLookup" class="btn cc-btn-primary px-3">Chat</button>
                     </div>
 
-                    <!-- Quick Action Chips: Sync Contacts, Invite Link, Join Link -->
+                    <!-- Quick Action Chips: Sync Contacts, My Invite, Scan QR -->
                     <div class="people-actions-row">
                         <button type="button" id="btnSyncContacts" class="action-chip">
                             <i class="fa-solid fa-address-book text-emerald"></i>
@@ -202,11 +202,11 @@
                         </button>
                         <button type="button" id="btnMyInviteLink" class="action-chip">
                             <i class="fa-solid fa-link text-emerald"></i>
-                            <span>Invite Link</span>
+                            <span>My Invite</span>
                         </button>
-                        <button type="button" id="btnOpenJoinLinkModal" class="action-chip">
-                            <i class="fa-solid fa-right-to-bracket text-emerald"></i>
-                            <span>Join Link</span>
+                        <button type="button" id="btnScanQrChip" class="action-chip">
+                            <i class="fa-solid fa-qrcode text-emerald"></i>
+                            <span>Scan QR</span>
                         </button>
                     </div>
                 </div>
@@ -265,7 +265,12 @@
                                     <div id="accountPhone" class="small text-emerald mono-text text-truncate"></div>
                                 </div>
                             </div>
-                            <span id="accountRolePill" class="status-pill pill-online">Member</span>
+                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                <span id="accountRolePill" class="status-pill pill-online">Member</span>
+                                <button type="button" id="btnSettingsQrBadge" class="icon-btn sm text-emerald" aria-label="My QR Code">
+                                    <i class="fa-solid fa-qrcode"></i>
+                                </button>
+                            </div>
                         </div>
 
                         <form id="profileUpdateForm">
@@ -283,7 +288,12 @@
                     <div class="cc-card p-0 overflow-hidden mb-3">
                         <button type="button" id="btnSettingsInviteLink" class="settings-row">
                             <span class="settings-row-ico"><i class="fa-solid fa-link text-emerald"></i></span>
-                            <span class="settings-row-label">Invite Friends</span>
+                            <span class="settings-row-label">Invite Friends &amp; App Link</span>
+                            <i class="fa-solid fa-chevron-right settings-row-chev"></i>
+                        </button>
+                        <button type="button" id="btnSettingsScanQr" class="settings-row">
+                            <span class="settings-row-ico"><i class="fa-solid fa-qrcode text-emerald"></i></span>
+                            <span class="settings-row-label">Scan QR to Add Contact</span>
                             <i class="fa-solid fa-chevron-right settings-row-chev"></i>
                         </button>
                         <button type="button" id="btnSettingsSyncContacts" class="settings-row">
@@ -439,51 +449,80 @@
 
     <!-- ==================== MODALS ==================== -->
 
-    <!-- Invite Link & QR Modal (Personal or Group) -->
+    <!-- WhatsApp-Style Invite Link & QR Code / Scanner Modal -->
     <div id="inviteLinkModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
         <div class="cc-modal">
             <div class="cc-modal-header">
-                <h3 id="inviteModalTitle" class="mb-0"><i class="fa-solid fa-link text-emerald me-2"></i>Invite Link</h3>
+                <h3 id="inviteModalTitle" class="mb-0"><i class="fa-solid fa-qrcode text-emerald me-2"></i>QR &amp; Invite</h3>
                 <button type="button" class="icon-btn sm modal-close-btn" data-close="inviteLinkModal" aria-label="Close">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
-            <div class="cc-modal-body text-center">
-                <canvas id="inviteQrCanvas" width="188" height="188" class="invite-qr-canvas mb-3"></canvas>
-                <div id="inviteLinkText" class="mono-box text-start mb-3"></div>
-                <div class="d-grid gap-2">
-                    <button type="button" id="btnShareInviteModal" class="btn cc-btn-primary">
-                        <i class="fa-solid fa-share-nodes me-2"></i>Share Link
-                    </button>
-                    <div class="d-flex gap-2">
-                        <button type="button" id="btnCopyInviteModal" class="btn cc-btn-outline flex-grow-1">
-                            <i class="fa-regular fa-copy me-2"></i>Copy
+            <div class="cc-modal-body">
+                <div class="auth-switcher mb-3" id="qrModeTabs" role="tablist">
+                    <button type="button" id="tabQrMyCode" class="auth-switch-btn active" data-qr-tab="code">My Code</button>
+                    <button type="button" id="tabQrScanCode" class="auth-switch-btn" data-qr-tab="scan">Scan Code</button>
+                </div>
+
+                <!-- TAB 1: MY QR CODE & APP DOWNLOAD INVITE LINK -->
+                <div id="qrMyCodePanel" class="text-center">
+                    <canvas id="inviteQrCanvas" width="224" height="224" class="invite-qr-canvas mb-3"></canvas>
+
+                    <div class="text-start mb-2">
+                        <div class="kv-label mb-1">App Download &amp; Invite Link</div>
+                        <div id="inviteDownloadUrlText" class="mono-box"></div>
+                    </div>
+                    <div class="text-start mb-3">
+                        <div class="kv-label mb-1">Direct App Link</div>
+                        <div id="inviteLinkText" class="mono-box"></div>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button type="button" id="btnShareInviteModal" class="btn cc-btn-primary">
+                            <i class="fa-solid fa-share-nodes me-2"></i>Share Invite &amp; App Link
                         </button>
-                        <button type="button" id="btnResetInviteModal" class="btn cc-btn-danger-outline px-3 d-none">
-                            <i class="fa-solid fa-rotate-right me-1"></i>Reset
-                        </button>
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btnCopyInviteModal" class="btn cc-btn-outline flex-grow-1">
+                                <i class="fa-regular fa-copy me-2"></i>Copy Invite
+                            </button>
+                            <button type="button" id="btnResetInviteModal" class="btn cc-btn-danger-outline px-3 d-none">
+                                <i class="fa-solid fa-rotate-right me-1"></i>Reset
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
-        </div>
-    </div>
 
-    <!-- Join Invite Link Modal -->
-    <div id="joinLinkModal" class="cc-modal-backdrop d-none" role="dialog" aria-modal="true">
-        <div class="cc-modal">
-            <div class="cc-modal-header">
-                <h3 class="mb-0"><i class="fa-solid fa-right-to-bracket text-emerald me-2"></i>Open Invite Link</h3>
-                <button type="button" class="icon-btn sm modal-close-btn" data-close="joinLinkModal" aria-label="Close">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-            <form id="joinLinkForm" class="cc-modal-body">
-                <div class="mb-3">
-                    <input type="text" id="joinLinkInput" class="form-control cc-input"
-                           placeholder="cipherchat://invite?u=... or phone" required />
+                <!-- TAB 2: LIVE CAMERA & GALLERY QR SCANNER -->
+                <div id="qrScanCodePanel" class="d-none">
+                    <div class="qr-scanner-box mb-2">
+                        <video id="qrVideo" class="qr-video" autoplay playsinline muted></video>
+                        <canvas id="qrDecodeCanvas" class="d-none"></canvas>
+                        <div class="qr-reticle" aria-hidden="true">
+                            <span class="qr-corner tl"></span>
+                            <span class="qr-corner tr"></span>
+                            <span class="qr-corner bl"></span>
+                            <span class="qr-corner br"></span>
+                            <span class="qr-scan-line"></span>
+                        </div>
+                        <div id="qrScannerOverlay" class="qr-scanner-overlay">
+                            <i class="fa-solid fa-camera fa-2x text-emerald mb-2"></i>
+                            <div id="qrOverlayMsg" class="small text-muted-cc mb-2">Camera needed to scan QR</div>
+                            <button type="button" id="btnRetryQrCamera" class="btn btn-sm cc-btn-primary px-3">Enable Camera</button>
+                        </div>
+                    </div>
+                    <div id="qrScannerStatus" class="small text-center text-muted-cc mb-3">Point camera at a CipherChat QR code</div>
+
+                    <button type="button" id="btnScanQrGallery" class="btn cc-btn-outline w-100 mb-3">
+                        <i class="fa-solid fa-image me-2 text-emerald"></i>Scan QR from Gallery
+                    </button>
+
+                    <form id="joinLinkForm" class="d-flex gap-2">
+                        <input type="text" id="joinLinkInput" class="form-control cc-input"
+                               placeholder="Paste invite link or phone" required />
+                        <button type="submit" class="btn cc-btn-primary px-3 flex-shrink-0">Add</button>
+                    </form>
                 </div>
-                <button type="submit" class="btn cc-btn-primary w-100">Open</button>
-            </form>
+            </div>
         </div>
     </div>
 
@@ -659,6 +698,8 @@
     <!-- Toast -->
     <div id="toastContainer" class="cc-toast-container" aria-live="polite"></div>
 
+    <script src="qr-encoder.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" crossorigin="anonymous"></script>
     <script src="app.js"></script>
 </body>
 </html>

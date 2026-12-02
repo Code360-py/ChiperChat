@@ -1432,4 +1432,77 @@ input, textarea, pre, .mono-box, .msg-text {
     opacity: 0.65;
 }
 
+/* ==================== LIVE QR SCANNER VIEWPORT ==================== */
+.invite-qr-canvas {
+    image-rendering: pixelated;
+    width: 216px;
+    height: 216px;
+}
+
+.qr-scanner-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    max-height: 270px;
+    margin: 0 auto;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #000000;
+    border: 1px solid var(--border-strong);
+}
+
+.qr-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.qr-reticle {
+    position: absolute;
+    inset: 16%;
+    pointer-events: none;
+}
+
+.qr-corner {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border-color: var(--accent);
+    border-style: solid;
+    border-width: 0;
+}
+.qr-corner.tl { top: 0; left: 0; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 6px; }
+.qr-corner.tr { top: 0; right: 0; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 6px; }
+.qr-corner.bl { bottom: 0; left: 0; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 6px; }
+.qr-corner.br { bottom: 0; right: 0; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 6px; }
+
+.qr-scan-line {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: qrScanMove 2.2s ease-in-out infinite;
+}
+
+@keyframes qrScanMove {
+    0%, 100% { top: 8%; opacity: 0.7; }
+    50% { top: 88%; opacity: 1; }
+}
+
+.qr-scanner-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.84);
+    padding: 16px;
+    text-align: center;
+}
+
+
 

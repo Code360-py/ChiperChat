@@ -104,9 +104,38 @@ public final class PhoneUtils {
         return sb.toString();
     }
 
+    public static String getAppDownloadUrl() {
+        String url = BuildConfig.APP_DOWNLOAD_URL;
+        if (url == null) return "https://cipherchat.app/download";
+        url = url.trim();
+        if (!url.startsWith("https://")) {
+            return "https://cipherchat.app/download";
+        }
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        return url;
+    }
+
     public static String buildPersonalInviteLink(String username) {
         String safeUser = LocalStore.sanitizeId(username);
         return "cipherchat://invite?u=" + safeUser;
+    }
+
+    public static String buildPersonalDownloadInviteUrl(String username) {
+        String safeUser = LocalStore.sanitizeId(username);
+        String base = getAppDownloadUrl();
+        String sep = base.contains("?") ? "&" : "?";
+        return base + sep + "u=" + safeUser;
+    }
+
+    public static String buildPersonalInviteMessage(String displayName, String username) {
+        String name = (displayName == null || displayName.trim().isEmpty()) ? username : displayName.trim();
+        String appLink = buildPersonalInviteLink(username);
+        String downloadUrl = buildPersonalDownloadInviteUrl(username);
+        return "Chat with " + name + " on CipherChat.\n"
+                + "Download App: " + downloadUrl + "\n"
+                + "Open in App: " + appLink;
     }
 
     public static String buildGroupInviteLink(String chatId, String inviteCode, String inviterUsername) {
@@ -114,6 +143,23 @@ public final class PhoneUtils {
         String safeCode = sanitizeInviteCode(inviteCode);
         String safeInviter = LocalStore.sanitizeId(inviterUsername);
         return "cipherchat://group?id=" + safeChat + "&code=" + safeCode + "&by=" + safeInviter;
+    }
+
+    public static String buildGroupDownloadInviteUrl(String chatId, String inviteCode) {
+        String safeChat = LocalStore.sanitizeId(chatId);
+        String safeCode = sanitizeInviteCode(inviteCode);
+        String base = getAppDownloadUrl();
+        String sep = base.contains("?") ? "&" : "?";
+        return base + sep + "group=" + safeChat + "&code=" + safeCode;
+    }
+
+    public static String buildGroupInviteMessage(String groupTitle, String chatId, String inviteCode, String inviterUsername) {
+        String title = (groupTitle == null || groupTitle.trim().isEmpty()) ? "Group" : groupTitle.trim();
+        String appLink = buildGroupInviteLink(chatId, inviteCode, inviterUsername);
+        String downloadUrl = buildGroupDownloadInviteUrl(chatId, inviteCode);
+        return "Join \"" + title + "\" on CipherChat.\n"
+                + "Download App: " + downloadUrl + "\n"
+                + "Open Group: " + appLink;
     }
 
     public static String sanitizeInviteCode(String raw) {

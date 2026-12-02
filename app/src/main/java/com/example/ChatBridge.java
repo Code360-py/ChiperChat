@@ -46,6 +46,8 @@ public final class ChatBridge {
         void requestSyncContacts();
         void requestShareText(String title, String text);
         void requestSmsInvite(String phoneNumber, String message);
+        void requestCameraForQr();
+        void requestPickQrImage();
     }
 
     private final Context context;
@@ -565,8 +567,12 @@ public final class ChatBridge {
                     return;
                 }
                 String peerUser = peerObj.optString("username", "");
-                if (peerUser.isEmpty() || peerUser.equals(myUser)) {
+                if (peerUser.isEmpty()) {
                     emitToast("Select another approved user.", "warning");
+                    return;
+                }
+                if (peerUser.equals(myUser)) {
+                    emitToast("That's your own contact.", "info");
                     return;
                 }
                 if (!"approved".equals(peerObj.optString("status", ""))) {
@@ -615,6 +621,7 @@ public final class ChatBridge {
                     }
                 }
 
+                emitUsersList();
                 emitChatsList();
                 JSONObject openPayload = new JSONObject();
                 openPayload.put("chatId", chatId);
@@ -966,12 +973,28 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
+    public String getPersonalInviteBundle() {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject me = store.getProfile();
+            if (me == null) return "{}";
+            String username = me.optString("username", "");
+            String name = me.optString("displayName", username);
+            out.put("appLink", PhoneUtils.buildPersonalInviteLink(username));
+            out.put("downloadUrl", PhoneUtils.buildPersonalDownloadInviteUrl(username));
+            out.put("shareText", PhoneUtils.buildPersonalInviteMessage(name, username));
+        } catch (Exception ignored) {
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
     public void sharePersonalInviteLink() {
         JSONObject me = store.getProfile();
         if (!isProfileApproved(me)) return;
-        String link = PhoneUtils.buildPersonalInviteLink(me.optString("username", ""));
-        String name = me.optString("displayName", me.optString("username", ""));
-        String msg = "Join me on CipherChat (" + name + "): " + link;
+        String username = me.optString("username", "");
+        String name = me.optString("displayName", username);
+        String msg = PhoneUtils.buildPersonalInviteMessage(name, username);
         host.requestShareText("Invite to CipherChat", msg);
     }
 
@@ -979,9 +1002,9 @@ public final class ChatBridge {
     public void inviteContactBySms(String phoneNumber, String contactName) {
         JSONObject me = store.getProfile();
         if (!isProfileApproved(me)) return;
-        String link = PhoneUtils.buildPersonalInviteLink(me.optString("username", ""));
-        String name = me.optString("displayName", me.optString("username", ""));
-        String msg = "Let's chat on CipherChat! Open: " + link + " — " + name;
+        String username = me.optString("username", "");
+        String name = me.optString("displayName", username);
+        String msg = PhoneUtils.buildPersonalInviteMessage(name, username);
         host.requestSmsInvite(phoneNumber, msg);
     }
 
@@ -1004,12 +1027,35 @@ public final class ChatBridge {
     }
 
     @JavascriptInterface
+    public String getGroupInviteBundle(String chatId) {
+        JSONObject out = new JSONObject();
+        try {
+            if (!LocalStore.isValidId(chatId)) return "{}";
+            JSONObject chat = store.getChat(chatId);
+            JSONObject me = store.getProfile();
+            if (chat == null || me == null || !"group".equals(chat.optString("type", ""))) return "{}";
+            String appLink = getGroupInviteLink(chatId);
+            String code = chat.optString("inviteCode", "");
+            String title = chat.optString("title", "Group");
+            String username = me.optString("username", "");
+            out.put("appLink", appLink);
+            out.put("downloadUrl", PhoneUtils.buildGroupDownloadInviteUrl(chatId, code));
+            out.put("shareText", PhoneUtils.buildGroupInviteMessage(title, chatId, code, username));
+        } catch (Exception ignored) {
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
     public void shareGroupInviteLink(String chatId) {
         if (!isProfileApproved(store.getProfile()) || !LocalStore.isValidId(chatId)) return;
         JSONObject chat = store.getChat(chatId);
-        if (chat == null || !"group".equals(chat.optString("type", ""))) return;
-        String link = getGroupInviteLink(chatId);
-        String msg = "Join \"" + chat.optString("title", "Group") + "\" on CipherChat: " + link;
+        JSONObject me = store.getProfile();
+        if (chat == null || me == null || !"group".equals(chat.optString("type", ""))) return;
+        getGroupInviteLink(chatId);
+        String code = chat.optString("inviteCode", "");
+        String msg = PhoneUtils.buildGroupInviteMessage(
+                chat.optString("title", "Group"), chatId, code, me.optString("username", ""));
         host.requestShareText("Group Invite", msg);
     }
 
@@ -1037,7 +1083,42 @@ public final class ChatBridge {
             emitToast("Invite link reset.", "info");
         } catch (Exception ignored) {
         }
-        return PhoneUtils.buildGroupInviteLink(chatId, newCode, me.optString("username", ""));
+        return getGroupInviteBundle(chatId);
+    }
+
+    @JavascriptInterface
+    public void requestQrCamera() {
+        if (isProfileApproved(store.getProfile())) {
+            host.requestCameraForQr();
+        }
+    }
+
+    @JavascriptInterface
+    public void pickQrImageFromGallery() {
+        if (isProfileApproved(store.getProfile())) {
+            host.requestPickQrImage();
+        }
+    }
+
+    public void onCameraPermissionResult(boolean granted) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("granted", granted);
+            emitEvent("qrCameraPermission", obj);
+            if (!granted) {
+                emitToast("Camera permission denied.", "warning");
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void onQrImagePicked(String jpegBase64) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("dataBase64", jpegBase64 == null ? "" : jpegBase64);
+            emitEvent("qrImagePicked", obj);
+        } catch (Exception ignored) {
+        }
     }
 
     public void processPendingInviteIfReady() {
@@ -1054,41 +1135,87 @@ public final class ChatBridge {
             try {
                 if (!requireApprovedSession()) return;
                 if (rawLink == null || rawLink.trim().isEmpty()) {
-                    emitToast("Paste a valid CipherChat link.", "warning");
+                    emitToast("Invalid QR or invite link.", "warning");
                     return;
                 }
                 String trimmed = rawLink.trim();
-                int idx = trimmed.indexOf("cipherchat://");
-                if (idx >= 0) {
-                    trimmed = trimmed.substring(idx).split("\\s+")[0];
+                int schemeIdx = trimmed.indexOf("cipherchat://");
+                if (schemeIdx >= 0) {
+                    trimmed = trimmed.substring(schemeIdx).split("\\s+")[0];
+                } else {
+                    int httpsIdx = trimmed.indexOf("https://");
+                    if (httpsIdx >= 0) {
+                        trimmed = trimmed.substring(httpsIdx).split("\\s+")[0];
+                    }
                 }
                 Uri uri = Uri.parse(trimmed);
-                if (uri == null || !"cipherchat".equalsIgnoreCase(uri.getScheme())) {
-                    // Also allow bare phone number or @username pasted into link box
-                    createDirectChat(rawLink.trim());
-                    return;
-                }
-                String hostPart = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
-                if ("invite".equals(hostPart)) {
-                    String u = uri.getQueryParameter("u");
-                    String p = uri.getQueryParameter("p");
-                    String target = (u != null && !u.isEmpty()) ? u : p;
-                    if (target == null || target.isEmpty()) {
-                        emitToast("Invalid invite link.", "error");
+                String scheme = uri != null && uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.US) : "";
+
+                if ("cipherchat".equals(scheme)) {
+                    String hostPart = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
+                    if ("invite".equals(hostPart)) {
+                        String u = uri.getQueryParameter("u");
+                        String p = uri.getQueryParameter("p");
+                        String target = (u != null && !u.isEmpty()) ? u : p;
+                        if (target == null || target.isEmpty()) {
+                            emitToast("Invalid invite link.", "error");
+                            return;
+                        }
+                        createDirectChat(target);
+                        return;
+                    } else if ("group".equals(hostPart)) {
+                        String chatId = LocalStore.sanitizeId(uri.getQueryParameter("id"));
+                        String code = PhoneUtils.sanitizeInviteCode(uri.getQueryParameter("code"));
+                        if (chatId.isEmpty() || code.isEmpty()) {
+                            emitToast("Invalid group invite link.", "error");
+                            return;
+                        }
+                        joinGroupByInviteInternal(chatId, code);
                         return;
                     }
-                    createDirectChat(target);
-                } else if ("group".equals(hostPart)) {
-                    String chatId = LocalStore.sanitizeId(uri.getQueryParameter("id"));
+                } else if ("https".equals(scheme) || "http".equals(scheme)) {
+                    String grp = LocalStore.sanitizeId(uri.getQueryParameter("group"));
                     String code = PhoneUtils.sanitizeInviteCode(uri.getQueryParameter("code"));
-                    if (chatId.isEmpty() || code.isEmpty()) {
-                        emitToast("Invalid group invite link.", "error");
+                    if (!grp.isEmpty() && !code.isEmpty()) {
+                        joinGroupByInviteInternal(grp, code);
                         return;
                     }
-                    joinGroupByInviteInternal(chatId, code);
-                } else {
-                    emitToast("Unsupported invite link.", "warning");
+                    String u = uri.getQueryParameter("u");
+                    if (u == null || u.isEmpty()) u = uri.getQueryParameter("invite");
+                    if (u != null && !u.isEmpty()) {
+                        createDirectChat(u);
+                        return;
+                    }
                 }
+
+                // Handle tel: URI QR codes
+                if ("tel".equals(scheme)) {
+                    String telNum = uri.getSchemeSpecificPart();
+                    if (telNum != null && !telNum.trim().isEmpty()) {
+                        createDirectChat(telNum.trim());
+                        return;
+                    }
+                }
+
+                // Handle standard vCard QR codes by extracting TEL line
+                if (rawLink.toUpperCase(Locale.US).contains("BEGIN:VCARD")) {
+                    for (String line : rawLink.split("\\r?\\n")) {
+                        String upper = line.trim().toUpperCase(Locale.US);
+                        if (upper.startsWith("TEL")) {
+                            int colon = line.indexOf(':');
+                            if (colon >= 0 && colon + 1 < line.length()) {
+                                String phoneVal = line.substring(colon + 1).trim();
+                                if (!phoneVal.isEmpty()) {
+                                    createDirectChat(phoneVal);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fallback: bare phone number or @username
+                createDirectChat(rawLink.trim());
             } catch (Exception e) {
                 emitToast("Could not open invite link.", "error");
             }

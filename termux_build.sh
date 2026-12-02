@@ -29,16 +29,18 @@ GITHUB_TOKEN="MY_GITHUB_TOKEN"
 GITHUB_OWNER="MY_GITHUB_OWNER"
 GITHUB_REPO="MY_GITHUB_REPO"
 GITHUB_BRANCH="main"
+APP_DOWNLOAD_URL="https://cipherchat.app/download"
 if [ -f ".env" ]; then
   while IFS='=' read -r k v; do
     [[ -z "$k" || "$k" == \#* ]] && continue
     v="${v%\"}"
     v="${v#\"}"
     case "$k" in
-      GITHUB_TOKEN)  GITHUB_TOKEN="$v" ;;
-      GITHUB_OWNER)  GITHUB_OWNER="$v" ;;
-      GITHUB_REPO)   GITHUB_REPO="$v" ;;
-      GITHUB_BRANCH) GITHUB_BRANCH="$v" ;;
+      GITHUB_TOKEN)     GITHUB_TOKEN="$v" ;;
+      GITHUB_OWNER)     GITHUB_OWNER="$v" ;;
+      GITHUB_REPO)      GITHUB_REPO="$v" ;;
+      GITHUB_BRANCH)    GITHUB_BRANCH="$v" ;;
+      APP_DOWNLOAD_URL) APP_DOWNLOAD_URL="$v" ;;
     esac
   done < ".env"
 fi
@@ -52,6 +54,7 @@ public final class BuildConfig {
     public static final String GITHUB_OWNER = "$GITHUB_OWNER";
     public static final String GITHUB_REPO = "$GITHUB_REPO";
     public static final String GITHUB_BRANCH = "$GITHUB_BRANCH";
+    public static final String APP_DOWNLOAD_URL = "$APP_DOWNLOAD_URL";
 }
 EOF
 

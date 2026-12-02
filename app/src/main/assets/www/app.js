@@ -24,6 +24,12 @@
         selectedMessage: null,
         inviteModalMode: 'personal',
         inviteModalChatId: null,
+        inviteModalTab: 'code',
+        inviteShareText: '',
+        qrStream: null,
+        qrScanTimer: null,
+        qrDetector: null,
+        qrScanningBusy: false,
         recording: false,
         recSeconds: 0,
         recTimer: null,
@@ -732,69 +738,236 @@
 
     function drawInviteQrMatrix(text) {
         const canvas = document.getElementById('inviteQrCanvas');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        const size = canvas.width;
-        const cells = 21;
-        const pad = 10;
-        const cell = (size - pad * 2) / cells;
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, size, size);
-        ctx.fillStyle = '#000000';
-
-        function drawFinder(ox, oy) {
-            for (let r = 0; r < 7; r++) {
-                for (let c = 0; c < 7; c++) {
-                    const border = r === 0 || r === 6 || c === 0 || c === 6;
-                    const core = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-                    if (border || core) {
-                        ctx.fillRect(pad + (ox + c) * cell, pad + (oy + r) * cell, cell + 0.5, cell + 0.5);
-                    }
-                }
-            }
-        }
-        drawFinder(0, 0);
-        drawFinder(cells - 7, 0);
-        drawFinder(0, cells - 7);
-
-        // Deterministic PRNG seeded from invite link text
-        let seed = 2166136261;
-        for (let i = 0; i < text.length; i++) {
-            seed ^= text.charCodeAt(i);
-            seed = Math.imul(seed, 16777619);
-        }
-        for (let r = 0; r < cells; r++) {
-            for (let c = 0; c < cells; c++) {
-                const inFinder = (r < 8 && c < 8) || (r < 8 && c >= cells - 8) || (r >= cells - 8 && c < 8);
-                if (inFinder) continue;
-                seed = Math.imul(seed ^ (r * 31 + c * 17), 2246822519) >>> 0;
-                if ((seed & 3) === 0 || (seed & 7) === 1) {
-                    ctx.fillRect(pad + c * cell, pad + r * cell, cell + 0.5, cell + 0.5);
-                }
-            }
+        if (!canvas || !text) return;
+        if (window.CipherQr && typeof window.CipherQr.drawToCanvas === 'function') {
+            window.CipherQr.drawToCanvas(canvas, text);
         }
     }
 
-    function openInviteLinkModal(mode, chatId) {
+    function applyInviteBundleToUi(bundle, mode) {
+        const appLink = (bundle && bundle.appLink) ? bundle.appLink : '';
+        const downloadUrl = (bundle && bundle.downloadUrl) ? bundle.downloadUrl : appLink;
+        const shareText = (bundle && bundle.shareText) ? bundle.shareText : downloadUrl;
+        state.inviteShareText = shareText;
+
+        const dlEl = document.getElementById('inviteDownloadUrlText');
+        const appEl = document.getElementById('inviteLinkText');
+        if (dlEl) dlEl.textContent = downloadUrl;
+        if (appEl) appEl.textContent = appLink;
+        document.getElementById('btnResetInviteModal').classList.toggle('d-none', mode !== 'group');
+
+        // Encode download+invite URL in QR so both CipherChat scanner and phone cameras work
+        drawInviteQrMatrix(downloadUrl || appLink);
+    }
+
+    function openInviteLinkModal(mode, chatId, initialTab) {
         if (!bridge) return;
-        state.inviteModalMode = mode;
+        state.inviteModalMode = mode || 'personal';
         state.inviteModalChatId = chatId || null;
 
-        const link = mode === 'group'
-            ? bridge.getGroupInviteLink(chatId)
-            : bridge.getPersonalInviteLink();
-        if (!link) return;
+        let bundle = {};
+        try {
+            const raw = state.inviteModalMode === 'group'
+                ? bridge.getGroupInviteBundle(chatId)
+                : bridge.getPersonalInviteBundle();
+            bundle = JSON.parse(raw || '{}');
+        } catch (ignored) {}
 
         const titleEl = document.getElementById('inviteModalTitle');
         clearEl(titleEl);
-        titleEl.appendChild(icon('fa-solid fa-link text-emerald me-2'));
-        titleEl.appendChild(document.createTextNode(mode === 'group' ? 'Group Invite Link' : 'My Invite Link'));
+        titleEl.appendChild(icon('fa-solid fa-qrcode text-emerald me-2'));
+        titleEl.appendChild(document.createTextNode(
+            state.inviteModalMode === 'group' ? 'Group QR & Invite' : 'QR & Invite'
+        ));
+        document.getElementById('tabQrMyCode').textContent =
+            state.inviteModalMode === 'group' ? 'Group Code' : 'My Code';
 
-        document.getElementById('inviteLinkText').textContent = link;
-        document.getElementById('btnResetInviteModal').classList.toggle('d-none', mode !== 'group');
-        drawInviteQrMatrix(link);
+        applyInviteBundleToUi(bundle, state.inviteModalMode);
         document.getElementById('inviteLinkModal').classList.remove('d-none');
+        setQrModalTab(initialTab === 'scan' ? 'scan' : 'code');
+    }
+
+    function setQrModalTab(tab) {
+        state.inviteModalTab = tab === 'scan' ? 'scan' : 'code';
+        const isScan = state.inviteModalTab === 'scan';
+        document.getElementById('tabQrMyCode').classList.toggle('active', !isScan);
+        document.getElementById('tabQrScanCode').classList.toggle('active', isScan);
+        document.getElementById('qrMyCodePanel').classList.toggle('d-none', isScan);
+        document.getElementById('qrScanCodePanel').classList.toggle('d-none', !isScan);
+
+        if (isScan) {
+            requestQrCameraStart();
+        } else {
+            stopQrScanner();
+        }
+    }
+
+    function setQrScannerOverlay(visible, message) {
+        const ov = document.getElementById('qrScannerOverlay');
+        const msgEl = document.getElementById('qrOverlayMsg');
+        if (ov) ov.classList.toggle('d-none', !visible);
+        if (msgEl && message) msgEl.textContent = message;
+    }
+
+    function setQrScannerStatus(text) {
+        const elStatus = document.getElementById('qrScannerStatus');
+        if (elStatus) elStatus.textContent = text;
+    }
+
+    function requestQrCameraStart() {
+        stopQrScanner();
+        setQrScannerOverlay(true, 'Starting camera...');
+        setQrScannerStatus('Point camera at a CipherChat QR code');
+        if (bridge && typeof bridge.requestQrCamera === 'function') {
+            bridge.requestQrCamera();
+        } else {
+            startQrCameraStream();
+        }
+    }
+
+    function startQrCameraStream() {
+        if (state.inviteModalTab !== 'scan' ||
+            document.getElementById('inviteLinkModal').classList.contains('d-none')) {
+            return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setQrScannerOverlay(true, 'Live camera unavailable. Use Scan from Gallery or paste a link.');
+            return;
+        }
+        navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 720 }, height: { ideal: 720 } },
+            audio: false
+        }).then((stream) => {
+            if (state.inviteModalTab !== 'scan' ||
+                document.getElementById('inviteLinkModal').classList.contains('d-none')) {
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
+            state.qrStream = stream;
+            const video = document.getElementById('qrVideo');
+            video.srcObject = stream;
+            video.play().catch(() => {});
+            setQrScannerOverlay(false);
+            setQrScannerStatus('Scanning for QR code...');
+            startQrDecodeLoop();
+        }).catch(() => {
+            setQrScannerOverlay(true, 'Camera unavailable. Use Scan from Gallery or paste a link.');
+        });
+    }
+
+    function stopQrScanner() {
+        if (state.qrScanTimer) {
+            clearInterval(state.qrScanTimer);
+            state.qrScanTimer = null;
+        }
+        state.qrScanningBusy = false;
+        if (state.qrStream) {
+            state.qrStream.getTracks().forEach(t => t.stop());
+            state.qrStream = null;
+        }
+        const video = document.getElementById('qrVideo');
+        if (video) {
+            video.pause();
+            video.srcObject = null;
+        }
+    }
+
+    function ensureBarcodeDetector() {
+        if (state.qrDetector !== null) return state.qrDetector;
+        if (typeof window.BarcodeDetector === 'function') {
+            try {
+                state.qrDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+                return state.qrDetector;
+            } catch (e) {
+                state.qrDetector = false;
+            }
+        } else {
+            state.qrDetector = false;
+        }
+        return state.qrDetector;
+    }
+
+    async function decodeQrFromCanvas(canvas, ctx) {
+        const detector = ensureBarcodeDetector();
+        if (detector) {
+            try {
+                const hits = await detector.detect(canvas);
+                if (hits && hits.length > 0 && hits[0].rawValue) {
+                    return hits[0].rawValue;
+                }
+            } catch (ignored) {}
+        }
+        if (typeof window.jsQR === 'function') {
+            try {
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = window.jsQR(imgData.data, imgData.width, imgData.height, {
+                    inversionAttempts: 'attemptBoth'
+                });
+                if (code && code.data) return code.data;
+            } catch (ignored) {}
+        }
+        return null;
+    }
+
+    function startQrDecodeLoop() {
+        if (state.qrScanTimer) clearInterval(state.qrScanTimer);
+        const video = document.getElementById('qrVideo');
+        const canvas = document.getElementById('qrDecodeCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        state.qrScanTimer = setInterval(async () => {
+            if (state.qrScanningBusy || !state.qrStream) return;
+            if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+            state.qrScanningBusy = true;
+            try {
+                const maxSide = 640;
+                const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+                canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+                canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const found = await decodeQrFromCanvas(canvas, ctx);
+                if (found) {
+                    handleQrDecoded(found);
+                }
+            } finally {
+                state.qrScanningBusy = false;
+            }
+        }, 220);
+    }
+
+    function handleQrDecoded(rawText) {
+        const cleaned = String(rawText || '').trim();
+        if (!cleaned) return;
+        stopQrScanner();
+        document.getElementById('inviteLinkModal').classList.add('d-none');
+        showToast('QR code detected. Adding contact...', 'success');
+        if (bridge) bridge.openInviteLink(cleaned);
+    }
+
+    function handlePickedQrImageBase64(b64) {
+        const uri = buildSafeMediaDataUri('image/jpeg', b64);
+        if (!uri) {
+            showToast('Could not read selected image.', 'error');
+            return;
+        }
+        const img = new Image();
+        img.onload = async () => {
+            const canvas = document.getElementById('qrDecodeCanvas');
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            const maxSide = 960;
+            const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const found = await decodeQrFromCanvas(canvas, ctx);
+            if (found) {
+                handleQrDecoded(found);
+            } else {
+                showToast('No QR code found in image.', 'warning');
+            }
+        };
+        img.onerror = () => showToast('Could not decode image.', 'error');
+        img.src = uri;
     }
 
     function openChatOptionsSheet() {
@@ -893,6 +1066,7 @@
     }
 
     function closeAllModals() {
+        stopQrScanner();
         let closed = false;
         document.querySelectorAll('.cc-modal-backdrop').forEach(m => {
             if (!m.classList.contains('d-none')) {
@@ -1062,10 +1236,24 @@
             applyTheme(state.theme === 'oled' ? 'light' : 'oled', true);
         });
 
-        document.getElementById('btnHeaderInvite').addEventListener('click', () => openInviteLinkModal('personal'));
-        document.getElementById('btnMyInviteLink').addEventListener('click', () => openInviteLinkModal('personal'));
-        document.getElementById('btnSettingsInviteLink').addEventListener('click', () => openInviteLinkModal('personal'));
+        document.getElementById('btnHeaderInvite').addEventListener('click', () => openInviteLinkModal('personal', null, 'code'));
+        document.getElementById('btnMyInviteLink').addEventListener('click', () => openInviteLinkModal('personal', null, 'code'));
+        document.getElementById('btnSettingsInviteLink').addEventListener('click', () => openInviteLinkModal('personal', null, 'code'));
+        document.getElementById('btnSettingsQrBadge').addEventListener('click', () => openInviteLinkModal('personal', null, 'code'));
+        document.getElementById('btnScanQrChip').addEventListener('click', () => openInviteLinkModal('personal', null, 'scan'));
+        document.getElementById('btnSettingsScanQr').addEventListener('click', () => openInviteLinkModal('personal', null, 'scan'));
         document.getElementById('btnStarredMessages').addEventListener('click', openStarredModal);
+
+        document.querySelectorAll('#qrModeTabs [data-qr-tab]').forEach(btn => {
+            btn.addEventListener('click', () => setQrModalTab(btn.dataset.qrTab));
+        });
+
+        document.getElementById('btnRetryQrCamera').addEventListener('click', requestQrCameraStart);
+        document.getElementById('btnScanQrGallery').addEventListener('click', () => {
+            if (bridge && typeof bridge.pickQrImageFromGallery === 'function') {
+                bridge.pickQrImageFromGallery();
+            }
+        });
 
         document.getElementById('btnSyncContacts').addEventListener('click', () => {
             if (bridge) bridge.syncDeviceContacts();
@@ -1075,17 +1263,13 @@
             if (bridge) bridge.syncDeviceContacts();
         });
 
-        document.getElementById('btnOpenJoinLinkModal').addEventListener('click', () => {
-            document.getElementById('joinLinkModal').classList.remove('d-none');
-            document.getElementById('joinLinkInput').focus();
-        });
-
         document.getElementById('joinLinkForm').addEventListener('submit', (e) => {
             e.preventDefault();
             const val = document.getElementById('joinLinkInput').value.trim();
             if (!val) return;
             document.getElementById('joinLinkInput').value = '';
-            document.getElementById('joinLinkModal').classList.add('d-none');
+            stopQrScanner();
+            document.getElementById('inviteLinkModal').classList.add('d-none');
             if (bridge) bridge.openInviteLink(val);
         });
 
@@ -1099,15 +1283,17 @@
         });
 
         document.getElementById('btnCopyInviteModal').addEventListener('click', () => {
-            if (bridge) bridge.copyToClipboard(document.getElementById('inviteLinkText').textContent);
+            const textToCopy = state.inviteShareText || document.getElementById('inviteDownloadUrlText').textContent;
+            if (bridge && textToCopy) bridge.copyToClipboard(textToCopy);
         });
 
         document.getElementById('btnResetInviteModal').addEventListener('click', () => {
             if (bridge && state.inviteModalMode === 'group' && state.inviteModalChatId) {
-                const nextLink = bridge.resetGroupInviteLink(state.inviteModalChatId);
-                if (nextLink) {
-                    document.getElementById('inviteLinkText').textContent = nextLink;
-                    drawInviteQrMatrix(nextLink);
+                const raw = bridge.resetGroupInviteLink(state.inviteModalChatId);
+                if (raw) {
+                    try {
+                        applyInviteBundleToUi(JSON.parse(raw), 'group');
+                    } catch (ignored) {}
                 }
             }
         });
@@ -1272,12 +1458,16 @@
         document.querySelectorAll('.modal-close-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const target = btn.dataset.close;
+                if (target === 'inviteLinkModal') stopQrScanner();
                 if (target) document.getElementById(target).classList.add('d-none');
             });
         });
         document.querySelectorAll('.cc-modal-backdrop').forEach(backdrop => {
             backdrop.addEventListener('click', (e) => {
-                if (e.target === backdrop) backdrop.classList.add('d-none');
+                if (e.target === backdrop) {
+                    if (backdrop.id === 'inviteLinkModal') stopQrScanner();
+                    backdrop.classList.add('d-none');
+                }
             });
         });
 
@@ -1390,6 +1580,18 @@
                     setVoiceUi(Boolean(data && data.recording));
                     if (data && data.message) showToast(data.message, data.recording ? 'info' : 'warning');
                     break;
+                case 'qrCameraPermission':
+                    if (data && data.granted) {
+                        startQrCameraStream();
+                    } else {
+                        setQrScannerOverlay(true, 'Camera permission denied. Use Scan from Gallery or paste a link.');
+                    }
+                    break;
+                case 'qrImagePicked':
+                    if (data && data.dataBase64) {
+                        handlePickedQrImageBase64(data.dataBase64);
+                    }
+                    break;
                 case 'toast':
                     if (data && data.message) showToast(data.message, data.level || 'info');
                     break;
@@ -1424,5 +1626,8 @@
         }
     };
 
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopQrScanner();
+    });
     document.addEventListener('DOMContentLoaded', init);
 })();

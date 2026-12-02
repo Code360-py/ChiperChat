@@ -16,12 +16,15 @@ import android.os.Bundle;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -32,11 +35,13 @@ import android.window.OnBackInvokedDispatcher;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -53,8 +58,11 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
     private static final int REQ_PICK_DOCUMENT = 1002;
     private static final int REQ_AUDIO_PERMISSION = 1003;
     private static final int REQ_CONTACTS_PERMISSION = 1004;
+    private static final int REQ_CAMERA_PERMISSION = 1005;
+    private static final int REQ_PICK_QR_IMAGE = 1006;
 
-    private static final String START_URL = "file:///android_asset/www/index.html";
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
+    private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
 
     private WebView webView;
     private ChatBridge chatBridge;
@@ -91,7 +99,7 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(false);
         settings.setDatabaseEnabled(false);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
@@ -105,14 +113,51 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
 
         webView.addJavascriptInterface(chatBridge, "AndroidBridge");
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (request == null) return;
+                    Uri origin = request.getOrigin();
+                    boolean trustedOrigin = origin != null
+                            && "https".equalsIgnoreCase(origin.getScheme())
+                            && ASSET_HOST.equalsIgnoreCase(origin.getHost());
+                    String[] resources = request.getResources();
+                    boolean wantsVideo = false;
+                    if (resources != null) {
+                        for (String r : resources) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                                wantsVideo = true;
+                            }
+                        }
+                    }
+                    if (trustedOrigin && wantsVideo
+                            && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    } else {
+                        request.deny();
+                    }
+                });
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                if (uri != null
+                        && "https".equalsIgnoreCase(uri.getScheme())
+                        && ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return serveLocalAsset(uri.getPath());
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri != null && "file".equalsIgnoreCase(uri.getScheme())
-                        && uri.getPath() != null
-                        && uri.getPath().startsWith("/android_asset/www/")) {
+                if (uri != null
+                        && "https".equalsIgnoreCase(uri.getScheme())
+                        && ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
                     return false;
                 }
                 // Block any navigation away from local bundled UI to protect the JS bridge
@@ -177,11 +222,66 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
     private void captureInviteIntent(Intent intent) {
         if (intent == null) return;
         Uri data = intent.getData();
-        if (data != null && "cipherchat".equalsIgnoreCase(data.getScheme())) {
+        if (data == null) return;
+        String scheme = data.getScheme();
+        boolean isCipherScheme = "cipherchat".equalsIgnoreCase(scheme);
+        boolean isHttpsInvite = ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                && (data.getQueryParameter("u") != null
+                || data.getQueryParameter("invite") != null
+                || data.getQueryParameter("group") != null);
+        if (isCipherScheme || isHttpsInvite) {
             String raw = data.toString();
             if (raw.length() <= 512) {
                 localStore.savePendingInviteUri(raw);
             }
+        }
+    }
+
+    private WebResourceResponse serveLocalAsset(String rawPath) {
+        String rel = (rawPath == null) ? "" : rawPath;
+        while (rel.startsWith("/")) {
+            rel = rel.substring(1);
+        }
+        if (rel.isEmpty()) {
+            rel = "index.html";
+        }
+        if (rel.contains("..") || rel.contains("\\")) {
+            return new WebResourceResponse(
+                    "text/plain", "UTF-8", 403, "Forbidden", null,
+                    new ByteArrayInputStream(new byte[0]));
+        }
+        try {
+            InputStream stream = getAssets().open("www/" + rel);
+            String lower = rel.toLowerCase(Locale.US);
+            String mime = "application/octet-stream";
+            String encoding = null;
+            if (lower.endsWith(".html")) {
+                mime = "text/html";
+                encoding = "UTF-8";
+            } else if (lower.endsWith(".css")) {
+                mime = "text/css";
+                encoding = "UTF-8";
+            } else if (lower.endsWith(".js")) {
+                mime = "application/javascript";
+                encoding = "UTF-8";
+            } else if (lower.endsWith(".json")) {
+                mime = "application/json";
+                encoding = "UTF-8";
+            } else if (lower.endsWith(".svg")) {
+                mime = "image/svg+xml";
+                encoding = "UTF-8";
+            } else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+                mime = "image/jpeg";
+            } else if (lower.endsWith(".png")) {
+                mime = "image/png";
+            } else if (lower.endsWith(".webp")) {
+                mime = "image/webp";
+            }
+            return new WebResourceResponse(mime, encoding, stream);
+        } catch (Exception e) {
+            return new WebResourceResponse(
+                    "text/plain", "UTF-8", 404, "Not Found", null,
+                    new ByteArrayInputStream(new byte[0]));
         }
     }
 
@@ -399,6 +499,40 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
     }
 
     @Override
+    public void requestCameraForQr() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERMISSION);
+                return;
+            }
+            chatBridge.onCameraPermissionResult(true);
+        });
+    }
+
+    @Override
+    public void requestPickQrImage() {
+        runOnUiThread(() -> {
+            Intent intent;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                intent.setType("image/*");
+            } else {
+                intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+            }
+            try {
+                startActivityForResult(intent, REQ_PICK_QR_IMAGE);
+            } catch (Exception e) {
+                Intent fallback = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("image/*");
+                startActivityForResult(fallback, REQ_PICK_QR_IMAGE);
+            }
+        });
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_AUDIO_PERMISSION) {
@@ -413,6 +547,9 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
             } else {
                 chatBridge.onContactsPermissionDenied();
             }
+        } else if (requestCode == REQ_CAMERA_PERMISSION) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            chatBridge.onCameraPermissionResult(granted);
         }
     }
 
@@ -474,6 +611,10 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQ_PICK_QR_IMAGE) {
+            handlePickedQrImage(uri);
+            return;
+        }
         String targetChatId = pendingMediaChatId;
         if (targetChatId == null) return;
 
@@ -482,6 +623,19 @@ public final class MainActivity extends Activity implements ChatBridge.HostCallb
         } else if (requestCode == REQ_PICK_DOCUMENT) {
             handlePickedDocument(targetChatId, uri);
         }
+    }
+
+    private void handlePickedQrImage(Uri uri) {
+        new Thread(() -> {
+            try {
+                byte[] jpegBytes = readAndCompressImage(uri);
+                if (jpegBytes != null && jpegBytes.length > 0) {
+                    String b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
+                    chatBridge.onQrImagePicked(b64);
+                }
+            } catch (Exception ignored) {
+            }
+        }).start();
     }
 
     // ==================== NATIVE MEDIA & VOICE HELPERS ====================
